@@ -8,7 +8,8 @@ RUN npm ci
 COPY frontend/ ./
 # Banka uygulamasının adresi. Boşsa terminal bankayla konuşmaz.
 ARG VITE_BANKA_ADRESI=
-ENV VITE_BANKA_ADRESI=${VITE_BANKA_ADRESI}
+# Boşlukla ayrılmış birden fazla adres olabilir.
+ENV VITE_BANKA_ADRESI="${VITE_BANKA_ADRESI}"
 RUN npm run build
 
 # 2. Backend

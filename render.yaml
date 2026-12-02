@@ -13,4 +13,5 @@ services:
         sync: false
       # Para yatırma ve çekme için bağlanılan banka uygulaması. Derlemeye arayüz ayarı olarak verilir.
       - key: VITE_BANKA_ADRESI
-        value: https://banka-simulasyonu.onrender.com
+        # İkinci adres bankanın masaüstü uygulamasıdır. Terminali yalnızca bu adresler gömebilir.
+        value: https://banka-simulasyonu.onrender.com http://127.0.0.1:47615

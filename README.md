@@ -36,14 +36,18 @@ Borsa İstanbul hisselerini izlemek ve sanal alım-satım yapmak için bir web u
 
 ```mermaid
 flowchart LR
-    Tarayici["Tarayıcı<br/>React + Lightweight Charts<br/>portföy localStorage'da"] -- "/api" --> API["FastAPI<br/>önbellek, koruma,<br/>portföy analizi"]
+    Tarayici["Tarayıcı<br/>React + Lightweight Charts"] -- "/api" --> API["FastAPI<br/>önbellek, koruma,<br/>portföy analizi"]
     API -- "derlenmiş arayüz" --> Tarayici
+    API --> Neon["Postgres (Neon)<br/>kişisel hesaplar"]
     API --> Yahoo["Yahoo Finance<br/>fiyatlar, bölünmeler"]
     API --> KAP["KAP<br/>endeks üyeleri, sektörler"]
     API --> ISY["İş Yatırım<br/>şirket adları"]
 ```
 
-Portföy ve işlem geçmişi tarayıcıda tutulur, analiz istendiğinde işlemler backend'e gönderilir. Bu sayede üyelik ve veritabanı gerekmez.
+Terminal iki şekilde açılır:
+
+- **Bankanın içinde:** Banka Simülasyonu'nun Yatırım sayfasında gömülü çalışır. Her banka müşterisinin kendi portföyü vardır ve sunucuda (Postgres) saklanır. Üyelik yoktur; banka, müşterinin anahtarından türetilmiş bir yatırım anahtarı verir, sunucu bunun yalnızca özetini tutar.
+- **Tek başına:** portföy ve işlem geçmişi tarayıcının `localStorage` alanında tutulur, veritabanı gerekmez.
 
 ## Özellikler
 
@@ -112,9 +116,13 @@ npm run dev
 
 Uygulamayı [http://localhost:5173](http://localhost:5173) adresinden açın. Vite, `/api` isteklerini 8000 portundaki backend'e yönlendirir.
 
+Kişisel hesapları yerelde denemek için backend'i `HESAP_VERITABANI=hesaplar.sqlite` ortam değişkeniyle başlatın.
+
 ## Yayın
 
 Proje tek bir Docker imajıyla yayınlanır: arayüz derlenir ve backend hem API'yi hem arayüzü aynı adresten sunar. `render.yaml` dosyası [Render](https://render.com) için hazırdır, depo bağlanınca site kendiliğinden kurulur.
+
+Kişisel hesaplar için `DATABASE_URL` ortam değişkenine bir Postgres (ör. Neon) adresi girilir. Boşsa kişisel hesaplar kapalı kalır; kayıtlar geçici bir yere yazılmaz. `GET /api/durum` hangi deponun kullanıldığını gösterir.
 
 Herkese açık sunucuda kötüye kullanıma karşı istek gövdesi 256 KB, portföy istekleri 2000 işlem ve her adres dakikada 120 istekle sınırlıdır.
 
@@ -147,6 +155,9 @@ python -m unittest
 | `GET /api/grafik/{sembol}` | Hissenin mum verisi. `donem` parametresi: `1g`, `1h`, `1a`, `3a`, `1y`, `5y` (varsayılan `3a`) |
 | `POST /api/portfoy-analiz` | İşlem geçmişinden ağırlıklı ortalama maliyet, açık ve gerçekleşen kâr ile günlük zaman serisi |
 | `POST /api/portfoy-analiz/gun-ici` | Aynı analiz, gün içi seriyle. `donem`: `1g` (2 dakikalık), `1h`, `1a`, `3a`, `1y` (saatlik) |
+| `GET /api/durum` | Kişisel hesap deposu: `postgres`, `yerel` veya `null` (kapalı) |
+| `GET /api/hesap` | Kişisel hesabın kaydı ve sürümü. Anahtar `X-Yatirim-Anahtari` başlığında gönderilir |
+| `PUT /api/hesap` | Hesabı kaydeder. Gönderilen sürüm eskiyse yazmaz, `409` ile güncel kaydı döner |
 | `POST /api/portfoy-donem-kari` | Elde kalan lotların 1G-5Y dönem başı referansları, satılan lotlar hariç |
 
 ## Notlar
@@ -154,8 +165,9 @@ python -m unittest
 - Fiyatlar Yahoo Finance'ten alınır ve gecikmeli olabilir.
 - Şirket adları ve sektörler `backend/sirketler.json` dosyasındadır. Listeye yeni hisse eklenince adı İş Yatırım'dan, sektörü KAP'tan açılışta ve günde bir otomatik tamamlanır. BIST 100 endeksinin üyeleri de KAP'tan günde bir alınıp `backend/bist100.json` dosyasına yazılır; endeks değişince liste kendiliğinden güncellenir.
 - Bir hisse bölünür veya bedelsiz sermaye artırımı yaparsa bundan önceki işlemlerin lotu oranla çarpılır, fiyatı bölünür. Küsurat lot o günün kapanışından nakde çevrilir. Düzeltilen kayıtlar işlem geçmişinde işaretlenir.
-- Portföy, işlem geçmişi, nakit hareketleri ve son fiyatlar yalnızca tarayıcının `localStorage` alanında tutulur. Tarayıcı verileri silinirse bunlar da silinir.
-- Para yatırma simülasyondur, gerçek para kullanılmaz. Para yalnızca banka uygulamasından gelir; bankanın adresi derlemede `VITE_BANKA_ADRESI` ile verilir.
+- Tek başına açılan terminalde portföy, işlem geçmişi, nakit hareketleri ve son fiyatlar yalnızca tarayıcının `localStorage` alanında tutulur. Tarayıcı verileri silinirse bunlar da silinir.
+- Bankanın içinde açılan terminalde kayıtlar sunucudadır. Hesaba yalnızca banka müşterisinin anahtarıyla ulaşılır; bankanın tarayıcıdaki anahtarı silinirse portföye de ulaşılamaz. Hesaplamalar tarayıcıda yapılır, sunucu kayıtları saklar ama her işlemi yeniden hesaplamaz.
+- Para yatırma simülasyondur, gerçek para kullanılmaz. Para yalnızca banka uygulamasından gelir; terminali gömebilecek banka adresleri derlemede ve sunucuda `VITE_BANKA_ADRESI` ile (boşlukla ayrılarak) verilir.
 - Bu proje yatırım tavsiyesi vermez.
 
 ## Yasal Uyarı
