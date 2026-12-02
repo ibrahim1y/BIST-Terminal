@@ -57,7 +57,7 @@ Portföy ve işlem geçmişi tarayıcıda tutulur, analiz istendiğinde işlemle
 - Bölünme ve bedelsiz sermaye artırımlarında eski işlemlerin otomatik düzeltilmesi
 - Endeksten çıkan ama portföyde duran hisselerin fiyatlarının güncel tutulması
 - Portföy grafiği: toplam kâr/zarar ve portföy değeri görünümleri
-- Nakit bakiye ve simülasyon amaçlı para yatırma
+- Nakit bakiye; banka simülasyonundan para yatırma ve bankaya çekme (satış parası T+2 takasla çekilebilir)
 - Tek tıkla örnek portföy ve portföyü sıfırlama
 - İşlem geçmişi ve nakit hareketleri
 - Veri alınamadığında son alınan fiyatlarla çalışma
@@ -155,7 +155,7 @@ python -m unittest
 - Şirket adları ve sektörler `backend/sirketler.json` dosyasındadır. Listeye yeni hisse eklenince adı İş Yatırım'dan, sektörü KAP'tan açılışta ve günde bir otomatik tamamlanır. BIST 100 endeksinin üyeleri de KAP'tan günde bir alınıp `backend/bist100.json` dosyasına yazılır; endeks değişince liste kendiliğinden güncellenir.
 - Bir hisse bölünür veya bedelsiz sermaye artırımı yaparsa bundan önceki işlemlerin lotu oranla çarpılır, fiyatı bölünür. Küsurat lot o günün kapanışından nakde çevrilir. Düzeltilen kayıtlar işlem geçmişinde işaretlenir.
 - Portföy, işlem geçmişi, nakit hareketleri ve son fiyatlar yalnızca tarayıcının `localStorage` alanında tutulur. Tarayıcı verileri silinirse bunlar da silinir.
-- Para yatırma simülasyondur, gerçek para kullanılmaz.
+- Para yatırma simülasyondur, gerçek para kullanılmaz. Para yalnızca banka uygulamasından gelir; bankanın adresi derlemede `VITE_BANKA_ADRESI` ile verilir.
 - Bu proje yatırım tavsiyesi vermez.
 
 ## Yasal Uyarı

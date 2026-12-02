@@ -11,6 +11,7 @@ import {
   // Kapalı günler grafikten çıkarılır.
   kapaliGunleriCikar,
   bakiyeHesapla,
+  cekilebilirTutar,
   // Kâr/Zarar grafiğini üst şeritle aynı döneme bağlar.
   donemKarSerisi,
   donemBasinaKadarDoldur,
@@ -43,16 +44,18 @@ import {
   kayitliListeyiOku,
   lotMiktariniCoz,
   nakitHareketi,
-  paraYatir,
   portfoyOzeti,
   satimUygula,
   sonFiyatBul,
-  tutarCoz,
   yeterliBakiyeVarMi,
 } from './portfoy';
 import PortfoyDagilimi from './PortfoyDagilimi';
 // Piyasa sayfasının yeni bileşenleri ve teknik göstergeler.
 import GostergeSeridi from './GostergeSeridi';
+// Banka aktarımları.
+import { aktarimKimlikleriniSakla } from './aktarim';
+import BankaBaglantisi from './BankaBaglantisi';
+import { bankaKokeni } from './bankaMesaj';
 import HisseListesi from './HisseListesi';
 import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
@@ -382,7 +385,6 @@ function App() {
 
   //Nakit hareketleri saklanır, bakiye bunlardan hesaplanır.
   const [nakitHareketleri, setNakitHareketleri] = useState(() => kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi));
-  const [yatirilacakTutar, setYatirilacakTutar] = useState('');
   // Para yatırma alanı üst menüden açılır.
   const [paraPaneliAcik, setParaPaneliAcik] = useState(false);
   const nakitBakiye = bakiyeHesapla(nakitHareketleri);
@@ -431,6 +433,24 @@ function App() {
   useEffect(() => {
     localStorage.setItem('bist_islem_gecmisi', JSON.stringify(islemGecmisi));
   }, [islemGecmisi]);
+
+  // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
+  // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
+  useEffect(() => {
+    const oku = {
+      bist_portfoy: () => setPortfoy(kayitliListeyiOku('bist_portfoy', gecerliPortfoyKaydi)),
+      bist_islem_gecmisi: () => setIslemGecmisi(kayitliListeyiOku('bist_islem_gecmisi', gecerliIslemKaydi)),
+      bist_nakit_hareketleri: () => setNakitHareketleri(kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi)),
+      bist_bolunmeler: () => setUygulananBolunmeler(kayitliListeyiOku('bist_bolunmeler', s => typeof s === 'string')),
+    };
+    const esitle = (olay) => {
+      if (olay.storageArea !== localStorage) return;
+      if (olay.key === null) Object.values(oku).forEach(yenile => yenile());
+      else oku[olay.key]?.();
+    };
+    window.addEventListener('storage', esitle);
+    return () => window.removeEventListener('storage', esitle);
+  }, []);
 
   // VERİ GÜNCELLEME DÖNGÜSÜ (POLLING)
   // Bütün istekler göreli /api adresine gider. Yayında site ve API aynı sunucudadır,
@@ -662,6 +682,10 @@ function App() {
       })));
       const demo = demoPortfoyuOlustur(grafikler);
       if (!demo) throw new Error('Demo için fiyat verisi alınamadı');
+      // Yükleme sürerken bankadan para geldiyse demo onu silmesin.
+      if (kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi).length > 0) {
+        return alert('Yükleme sırasında hesabınıza para geldi. Demo portföy, para silinmesin diye yüklenmedi.');
+      }
       setPortfoy(demo.portfoy);
       setIslemGecmisi(demo.islemler);
       setNakitHareketleri(demo.nakit);
@@ -675,22 +699,16 @@ function App() {
 
   // Portföy, işlem geçmişi ve nakit hareketleri silinir. Demoyu deneyen biri baştan başlayabilir.
   const portfoyuSifirla = () => {
-    if (!confirm('Portföy, işlem geçmişi ve nakit hareketleri silinecek. Emin misiniz?')) return;
+    // Nakit varsa bankadan gelen paranın da silineceği söylenir.
+    const nakitUyarisi = nakitBakiye > 0 ? ` ${tl(nakitBakiye)} nakdiniz de silinir ve bankaya geri dönmez; önce bankaya çekebilirsiniz.` : '';
+    if (!confirm(`Portföy, işlem geçmişi ve nakit hareketleri silinecek.${nakitUyarisi} Emin misiniz?`)) return;
+    aktarimKimlikleriniSakla(nakitHareketleri);
     setPortfoy([]);
     setIslemGecmisi([]);
     setNakitHareketleri([]);
     setUygulananBolunmeler([]);
   };
   const kayitVar = portfoy.length > 0 || islemGecmisi.length > 0 || nakitHareketleri.length > 0;
-
-  //Geçici para yatırma işlemi; banka uygulaması bağlanınca kaldırılabilir.
-  const paraYatirOnayla = () => {
-    const tutar = tutarCoz(yatirilacakTutar);
-    if (tutar === null) return alert('Lütfen en fazla iki ondalıklı, pozitif bir tutar girin.');
-    setNakitHareketleri(paraYatir(nakitHareketleri, tutar));
-    setYatirilacakTutar('');
-    setParaPaneliAcik(false);
-  };
 
   const islemOnayla = () => {
     //Küsuratlı lotlar artık yuvarlanmayacak, doğrudan reddedilecek. 
@@ -779,6 +797,8 @@ function App() {
   // Tema: siyah arka plan ve beyaz çerçeveler. Tablo satır ayraçları kalabalık olmasın diye soluk beyazdır.
   return (
     <div className="min-h-screen bg-black text-slate-100 font-sans relative">
+      {/* Banka penceresinden gelen istekler ve çekim onayı. */}
+      <BankaBaglantisi setNakitHareketleri={setNakitHareketleri} />
       {/* Sekmeler altı çizili, nakit bakiye ve para yatırma her sayfada sağ üstte. */}
       <nav className="border-b border-white bg-black px-4 sm:px-7 py-3 lg:py-0 lg:h-16 flex flex-wrap items-center gap-x-7 gap-y-2 sticky top-0 z-20">
         <h1 className="text-2xl font-bold text-emerald-400 tracking-wide cursor-pointer" onClick={() => setAktifSekme('portfoy')}>
@@ -802,29 +822,23 @@ function App() {
           >
             Para Yatır
           </button>
-          {/*Nakit bakiye ve geçici para yatırma alanı. */}
           {paraPaneliAcik && (
             <div className="acilir-gecis absolute right-0 top-full mt-3 w-72 bg-black border border-white rounded-xl p-4 space-y-2">
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  autoFocus
-                  value={yatirilacakTutar}
-                  onChange={(e) => setYatirilacakTutar(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') paraYatirOnayla(); }}
-                  placeholder="Tutar"
-                  aria-label="Yatırılacak tutar"
-                  className="min-w-0 flex-1 bg-black border border-white rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 transition"
-                />
-                <button
-                  onClick={paraYatirOnayla}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg font-medium transition"
-                >
-                  Yatır
-                </button>
-              </div>
+              {/* Yatırım hesabına para yalnızca bankadan gelir. Aktarım banka uygulamasından başlatılır. */}
+              <p className="text-sm text-slate-300">Çekilebilir: <span className="font-medium text-white">{tl(cekilebilirTutar(nakitHareketleri))}</span></p>
+              {bankaKokeni() ? (
+                <>
+                  <p className="text-xs text-slate-400">Para yatırmak veya çekmek için Banka Simülasyonu'nda Hesabım sayfasındaki Yatırım hesabı bölümünü kullanın.</p>
+                  <button
+                    onClick={() => window.open(bankaKokeni(), 'banka-simulasyonu')}
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg font-medium transition"
+                  >
+                    Bankayı aç
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-slate-400">Banka bağlantısı tanımlı değil.</p>
+              )}
               <p className="text-xs text-slate-500">Simülasyon: gerçek para değildir.</p>
             </div>
           )}
@@ -1028,7 +1042,7 @@ function App() {
                   <h2 className="text-lg font-bold text-white">Borsa Terminal'e hoş geldiniz</h2>
                   <p className="text-sm text-slate-300 mt-1">
                     Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Hızlıca görmek için son 3 ayın gerçek fiyatlarıyla kurulmuş
-                    örnek portföyü yükleyin ya da Para Yatır ile kendi portföyünüzü oluşturun.
+                    örnek portföyü yükleyin ya da bankadan para yatırıp kendi portföyünüzü oluşturun.
                   </p>
                 </div>
                 <div className="flex gap-2">

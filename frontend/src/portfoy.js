@@ -1,3 +1,6 @@
+// Satış parasının çekilebilir olduğu gün için.
+import { takasiBittiMi } from './takas';
+
 //Kayıt bozuksa veya liste değilse uygulama çökmeyecek, boş liste dönecek. Geçersiz satırlar atılacak.
 export const gecerliPortfoyKaydi = k => typeof k?.sembol === 'string' && [k.lot, k.maliyet, k.fiyat].every(Number.isFinite);
 export const gecerliIslemKaydi = k => typeof k?.sembol === 'string' && [k.lot, k.fiyat, k.tutar].every(Number.isFinite);
@@ -100,11 +103,33 @@ export const nakitHareketi = (tip, tutar, aciklama, zaman = new Date()) => ({
   aciklama
 });
 
-//Para girişinin tek noktası. Banka uygulaması bağlanınca kaynak burada değişecek.
-export const paraYatir = (hareketler, tutar, kaynak = 'Simülasyon') => [nakitHareketi('YATIRMA', tutar, kaynak), ...hareketler];
+// Aktarım kimliği verilirse kayda eklenir. Aynı milisaniyede iki kayıt oluşursa kayıt kimlikleri çakışmaz.
+const aktarimHareketi = (hareketler, tip, tutar, aciklama, aktarimKimligi, zaman) => {
+  const hareket = nakitHareketi(tip, tutar, aciklama, zaman);
+  while (hareketler.some(h => h.id === hareket.id)) hareket.id += 1;
+  return aktarimKimligi ? { ...hareket, aktarimKimligi } : hareket;
+};
+
+//Para girişinin tek noktası. Bankadan gelen para, bankanın verdiği aktarım kimliğiyle kaydedilir.
+export const paraYatir = (hareketler, tutar, kaynak = 'Simülasyon', aktarimKimligi = null, zaman = new Date()) =>
+  [aktarimHareketi(hareketler, 'YATIRMA', tutar, kaynak, aktarimKimligi, zaman), ...hareketler];
+
+// Para çıkışının tek noktası. Çekilebilir nakit yetmiyorsa null döner.
+export const paraCek = (hareketler, tutar, hedef, aktarimKimligi = null, zaman = new Date()) =>
+  yeterliBakiyeVarMi(cekilebilirTutar(hareketler, zaman), tutar)
+    ? [aktarimHareketi(hareketler, 'ÇEKME', -tutar, hedef, aktarimKimligi, zaman), ...hareketler]
+    : null;
 
 //Bakiye tek bir sayı olarak tutulmamalı, nakit hareketlerinden hesaplanmalı.
 export const bakiyeHesapla = (hareketler) => kurusaYuvarla(hareketler.reduce((toplam, h) => toplam + h.tutar, 0));
+
+// Çekilebilir nakit (T+2). Takası bitmemiş satışlardan, aynı dönemdeki alışlar düşüldükten sonra kalan tutar çekilemez;
+// bu parayla hisse alınabilir.
+export const cekilebilirTutar = (hareketler, zaman = new Date()) => {
+  const bekleyen = hareketler.filter(h => (h.tip === 'SATIM' || h.tip === 'ALIM') && !takasiBittiMi(h.id, zaman.getTime()));
+  const bekleyenNet = Math.max(0, bakiyeHesapla(bekleyen));
+  return kurusaYuvarla(Math.max(0, bakiyeHesapla(hareketler) - bekleyenNet));
+};
 
 //Bakiye ve tutar kontrolü.
 export const yeterliBakiyeVarMi = (bakiye, tutar) => bakiye >= kurusaYuvarla(tutar);
