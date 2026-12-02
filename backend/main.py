@@ -5,6 +5,8 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+# Kişiye özel hesapların sunucuda saklanması için.
+import hesap
 import koruma
 from onbellek import TazeOnbellek
 # Önbellek için threading ve time eklendi.
@@ -304,6 +306,10 @@ gostergeler_onbellegi.arka_planda_baslat()
 @app.get("/api/gostergeler")
 def get_gostergeler():
     return gostergeler_onbellegi.oku()
+
+
+# Kişiye özel yatırım hesabı uçları (/api/hesap, /api/durum).
+app.include_router(hesap.router)
 
 
 # Derlenmiş arayüz varsa site de buradan sunulur. Bu satır en sonda kalmalı,

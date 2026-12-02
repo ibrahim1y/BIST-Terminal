@@ -7,6 +7,10 @@ services:
     healthCheckPath: /api/saglik
     autoDeploy: true
     envVars:
+      # Kişisel hesapların tutulduğu Postgres (Neon) adresi. Depoya yazılmaz, Render panelinden girilir.
+      # Boş bırakılırsa kişisel hesaplar kapalı kalır.
+      - key: DATABASE_URL
+        sync: false
       # Para yatırma ve çekme için bağlanılan banka uygulaması. Derlemeye arayüz ayarı olarak verilir.
       - key: VITE_BANKA_ADRESI
         value: https://banka-simulasyonu.onrender.com
