@@ -128,30 +128,30 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Çekim onayı"
         onKeyDown={(e) => { if (e.key === 'Escape') sonuclandir(false); }}
-        className="acilir-gecis w-full max-w-sm bg-black border border-white rounded-xl p-5 space-y-3"
+        className="acilir-gecis w-full max-w-sm bg-yuzey rounded-3xl p-6 space-y-3"
       >
-        <h2 className="text-lg font-bold text-white">Bankaya çekim</h2>
-        <p className="text-sm text-slate-300">
-          Banka Simülasyonu hesabınıza <span className="font-bold text-white">{tl(cekim.aktarim.tutarKurus / 100)}</span> çekilsin mi?
+        <h2 className="text-lg font-bold text-murekkep">Bankaya çekim</h2>
+        <p className="text-sm text-murekkep-2">
+          Banka Simülasyonu hesabınıza <span className="font-bold text-murekkep">{tl(cekim.aktarim.tutarKurus / 100)}</span> çekilsin mi?
         </p>
-        <p className="text-xs text-slate-500">Çekilebilir nakit: {tl(cekilebilirTutar(nakitOku()))} (satışlar iki iş günü sonra çekilebilir)</p>
+        <p className="text-xs text-murekkep-3">Çekilebilir nakit: {tl(cekilebilirTutar(nakitOku()))} (satışlar iki iş günü sonra çekilebilir)</p>
         <div className="flex gap-2 justify-end">
           <button
             onClick={() => sonuclandir(false)}
-            className="border border-white hover:bg-white/10 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+            className="bg-dolgu hover:bg-dolgu-koyu text-murekkep px-5 py-2.5 rounded-full text-sm font-semibold transition"
           >
             Reddet
           </button>
           <button
             ref={onayDugmesi}
             onClick={() => sonuclandir(true)}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+            className="bg-vurgu hover:bg-vurgu-koyu text-white px-5 py-2.5 rounded-full text-sm font-semibold transition"
           >
             Onayla
           </button>

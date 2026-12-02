@@ -82,7 +82,7 @@ export default function HesapKapisi() {
 
   if (!hesap) {
     return (
-      <div className="min-h-screen bg-black text-slate-300 flex items-center justify-center p-6 text-center text-sm" role="status">
+      <div className="min-h-screen bg-zemin text-murekkep-2 flex items-center justify-center p-6 text-center text-sm" role="status">
         {mesaj}
       </div>
     );
@@ -90,13 +90,13 @@ export default function HesapKapisi() {
   return (
     <>
       {anlik.kayipVar && (
-        <div role="alert" className="bg-amber-500/15 border-b border-amber-500/40 text-amber-300 text-sm px-4 py-2 flex flex-wrap gap-3 items-center">
+        <div role="alert" className="bg-uyari/10 border-b border-uyari/40 text-uyari text-sm px-4 py-2 flex flex-wrap gap-3 items-center">
           Hesabınız başka bir pencerede değişti. Güncel hali yüklendi; buradaki son işleminiz kaydedilmediyse yeniden yapın.
           <button onClick={hesap.deposu.kaybiGordum} className="underline">Tamam</button>
         </div>
       )}
       {anlik.durum === 'KAYDEDILEMEDI' && (
-        <div role="alert" className="bg-red-500/15 border-b border-red-500/40 text-red-300 text-sm px-4 py-2">
+        <div role="alert" className="bg-azalis/10 border-b border-azalis/40 text-azalis text-sm px-4 py-2">
           Değişiklikler kaydedilemedi, yeniden deneniyor. Bu yazı kaybolmadan sayfayı kapatmayın.
         </div>
       )}

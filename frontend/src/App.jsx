@@ -35,8 +35,6 @@ import {
   gecerliPortfoyKaydi,
   gerceklesenKarZarar,
   // Grafiklerin parlak yeşil ve kırmızısı tek yerden gelir.
-  GRAFIK_KIRMIZI,
-  GRAFIK_YESIL,
   grafikSembolleri,
   islemKaydi,
   kaydiOlmayanHisseler,
@@ -60,6 +58,8 @@ import { bankaKokeni } from './bankaMesaj';
 import { depo } from './depo';
 // Gömülü sayfada alert ve confirm çalışmadığı için uygulama içi pencereler kullanılır.
 import { bildir, onayla } from './bildirim';
+// Grafik renkleri açık ve koyu temaya göre değişir.
+import { useTema } from './tema';
 import HisseListesi from './HisseListesi';
 import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
@@ -86,7 +86,7 @@ const GRAFIK_GOSTERGELERI = [
   { kod: 'rsi', ad: 'RSI' },
   { kod: 'macd', ad: 'MACD' },
 ];
-const GOSTERGE_RENKLERI = { sma20: '#fbbf24', sma50: '#38bdf8', ema20: '#e879f9', bollinger: '#94a3b8', rsi: '#a78bfa', macd: '#38bdf8', sinyal: '#fbbf24' };
+const GOSTERGE_RENKLERI = { sma20: '#b7791f', sma50: '#2b7fc0', ema20: '#b14fc5', bollinger: '#7b8f86', rsi: '#7c63d1', macd: '#2b7fc0', sinyal: '#b7791f' };
 // Hacim, RSI ve MACD grafiğin altında üst üste bantlarda çizilir. Her bant grafik yüksekliğinin bu kadarını kaplar.
 const ALT_BANT_YUKSEKLIGI = 0.18;
 const fiyatYaz = (deger) => (deger == null ? '—' : deger.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -103,6 +103,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
   const ilkZamanRef = useRef(null);
   const [imlec, setImlec] = useState(null);
   const gostergeAnahtari = gostergeler.join(',');
+  const tema = useTema();
 
   // Temiz veri ve gösterge değerleri bir kez hesaplanır, grafik ve bilgi satırı aynı değerleri kullanır.
   const hazir = useMemo(() => {
@@ -143,19 +144,19 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
     //Kanvas oluşumu
     const chart = createChart(chartContainerRef.current, {
       layout: {
-        background: { type: 'solid', color: '#000000' },
-        textColor: '#94a3b8',
+        background: { type: 'solid', color: tema.zemin },
+        textColor: tema.yazi,
       },
       grid: {
-        vertLines: { color: '#334155', style: 1 },
-        horzLines: { color: '#334155', style: 1 },
+        vertLines: { color: tema.izgara, style: 1 },
+        horzLines: { color: tema.izgara, style: 1 },
       },
       width: chartContainerRef.current.clientWidth || 450,
       height: chartContainerRef.current.clientHeight || 250,
       localization: { locale: 'tr-TR' },
-      rightPriceScale: { borderColor: '#ffffff' },
+      rightPriceScale: { borderColor: tema.cerceve },
       timeScale: {
-        borderColor: '#ffffff',
+        borderColor: tema.cerceve,
         timeVisible: saatGoster,
         secondsVisible: false,
         // Grafik büyüyüp küçülünce mum aralığı değil görünen tarih aralığı korunur, tam ekranda boş alan kalmaz.
@@ -168,11 +169,11 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
     } else {
       //Yeşil ve kırmızı mumları oluşturma.
       seriRef.current = chart.addCandlestickSeries({
-        upColor: GRAFIK_YESIL,
-        downColor: GRAFIK_KIRMIZI,
+        upColor: tema.artis,
+        downColor: tema.azalis,
         borderVisible: false,
-        wickUpColor: GRAFIK_YESIL,
-        wickDownColor: GRAFIK_KIRMIZI,
+        wickUpColor: tema.artis,
+        wickDownColor: tema.azalis,
       });
     }
 
@@ -235,7 +236,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
       seriRef.current = null;
       ekSeriRef.current = {};
     };
-  }, [tip, saatGoster, gostergeAnahtari]);
+  }, [tip, saatGoster, gostergeAnahtari, tema]);
 
   //Veri değişince mevcut grafiğin verisi güncellenir.
   useEffect(() => {
@@ -247,7 +248,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
         //Çizgi grafik kapanış fiyatlarını kullanır, dönem başına göre yeşil veya kırmızı olur.
         const yukseliste = temizVeri[temizVeri.length - 1].close >= temizVeri[0].close;
         //Tek nokta çizgi olarak görünmediği için az veride noktalar da gösterilir.
-        seriRef.current.applyOptions({ color: yukseliste ? GRAFIK_YESIL : GRAFIK_KIRMIZI, pointMarkersVisible: temizVeri.length <= 2 });
+        seriRef.current.applyOptions({ color: yukseliste ? tema.artis : tema.azalis, pointMarkersVisible: temizVeri.length <= 2 });
         seriRef.current.setData(temizVeri.map(d => ({ time: d.time, value: d.close })));
       } else {
         seriRef.current.setData(temizVeri);
@@ -257,7 +258,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
       const zamanlar = temizVeri.map(d => d.time);
       const yaz = (seri, degerler) => seri?.setData(degerler.map((v, i) => (v === null ? { time: zamanlar[i] } : { time: zamanlar[i], value: v })));
       const ek = ekSeriRef.current;
-      ek.hacim?.setData(temizVeri.map(d => ({ time: d.time, value: d.volume, color: d.close >= d.open ? 'rgba(0, 255, 94, 0.35)' : 'rgba(255, 31, 31, 0.35)' })));
+      ek.hacim?.setData(temizVeri.map(d => ({ time: d.time, value: d.volume, color: d.close >= d.open ? tema.artisSoluk : tema.azalisSoluk })));
       yaz(ek.sma20, hazir.sma20);
       yaz(ek.sma50, hazir.sma50);
       yaz(ek.ema20, hazir.ema20);
@@ -267,7 +268,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
       yaz(ek.rsi, hazir.rsi);
       ek.macdHistogram?.setData(hazir.macd.histogram.map((v, i) => (v === null
         ? { time: zamanlar[i] }
-        : { time: zamanlar[i], value: v, color: v >= 0 ? 'rgba(0, 255, 94, 0.5)' : 'rgba(255, 31, 31, 0.5)' })));
+        : { time: zamanlar[i], value: v, color: v >= 0 ? tema.artisSoluk : tema.azalisSoluk })));
       yaz(ek.macd, hazir.macd.macd);
       yaz(ek.sinyal, hazir.macd.sinyal);
 
@@ -279,7 +280,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
     } catch (e) {
       console.error("TradingView Çizim Hatası:", e);
     }
-  }, [hazir, tip, saatGoster, gostergeAnahtari]);
+  }, [hazir, tip, saatGoster, gostergeAnahtari, tema]);
 
   // Açılış, yüksek, düşük, kapanış, değişim, hacim ve açık göstergelerin değerleri.
   const sira = hazir ? (imlec !== null && imlec >= 0 && imlec < hazir.temizVeri.length ? imlec : hazir.temizVeri.length - 1) : null;
@@ -293,13 +294,13 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
   return (
     <div className="relative w-full h-full">
       {mum && (
-        <div className="absolute left-2 top-1 right-20 z-10 pointer-events-none flex flex-wrap gap-x-3 text-xs text-slate-400">
-          <span>A <b className="text-white">{fiyatYaz(mum.open)}</b></span>
-          <span>Y <b className="text-white">{fiyatYaz(mum.high)}</b></span>
-          <span>D <b className="text-white">{fiyatYaz(mum.low)}</b></span>
-          <span>K <b className="text-white">{fiyatYaz(mum.close)}</b></span>
+        <div className="absolute left-2 top-1 right-20 z-10 pointer-events-none flex flex-wrap gap-x-3 text-xs text-murekkep-3">
+          <span>A <b className="text-murekkep">{fiyatYaz(mum.open)}</b></span>
+          <span>Y <b className="text-murekkep">{fiyatYaz(mum.high)}</b></span>
+          <span>D <b className="text-murekkep">{fiyatYaz(mum.low)}</b></span>
+          <span>K <b className="text-murekkep">{fiyatYaz(mum.close)}</b></span>
           {oncekiKapanis > 0 && <b className={karRengi(mum.close - oncekiKapanis)}>{isaretliYuzde(((mum.close - oncekiKapanis) / oncekiKapanis) * 100)}</b>}
-          {mum.volume > 0 && <span>Hacim <b className="text-white">{kisaSayi.format(mum.volume)}</b></span>}
+          {mum.volume > 0 && <span>Hacim <b className="text-murekkep">{kisaSayi.format(mum.volume)}</b></span>}
           {gostergeDegeri('sma20', 'SMA20', hazir.sma20[sira])}
           {gostergeDegeri('sma50', 'SMA50', hazir.sma50[sira])}
           {gostergeDegeri('ema20', 'EMA20', hazir.ema20[sira])}
@@ -674,7 +675,7 @@ function App({ hesapAdi = null }) {
   const seciliDonemDegisimi = grafikDonemi === '1g' ? seciliDegisim : (grafikHazir ? donemDegisimi(grafikSonucu.veri, seciliFiyat) : null);
   const seciliDonemAdi = GRAFIK_DONEMLERI.find(d => d.kod === grafikDonemi).ad;
   const degisimYaz = (degisim) => (degisim === null ? '—' : isaretliYuzde(degisim));
-  const degisimRengi = (degisim) => (degisim === null ? 'text-slate-400' : karRengi(degisim));
+  const degisimRengi = (degisim) => (degisim === null ? 'text-murekkep-3' : karRengi(degisim));
 
   // Örnek portföy, demo hisselerinin son 3 aylık gerçek kapanışlarıyla kurulur.
   // Yalnızca portföy ve geçmiş boşken sunulur, böylece kullanıcının kendi kayıtlarına karışmaz.
@@ -801,60 +802,60 @@ function App({ hesapAdi = null }) {
   //Alım kaydı olmayan lotlar için uyarı gösterilir.
   const kayitsizHisseler = kaydiOlmayanHisseler(portfoy, islemGecmisi);
 
-  const sekmeStili = (sekme) => `h-full px-3 sm:px-4 font-medium whitespace-nowrap border-b-[3px] transition ${aktifSekme === sekme ? 'text-emerald-400 border-emerald-400' : 'text-slate-300 border-transparent hover:text-white'}`;
+  const sekmeStili = (sekme) => `min-h-10 px-3 sm:px-5 rounded-full text-sm whitespace-nowrap transition ${aktifSekme === sekme ? 'bg-yuzey text-murekkep font-semibold' : 'text-murekkep-2 font-medium hover:bg-dolgu-koyu'}`;
 
   // Site şablonları ve arayüzü oluşturuldu.
   // Tema: siyah arka plan ve beyaz çerçeveler. Tablo satır ayraçları kalabalık olmasın diye soluk beyazdır.
   return (
-    <div className="min-h-screen bg-black text-slate-100 font-sans relative">
+    <div className="min-h-screen bg-zemin text-murekkep font-sans relative">
       {/* Banka penceresinden gelen istekler ve çekim onayı. */}
       <BankaBaglantisi setNakitHareketleri={setNakitHareketleri} />
       {/* Sekmeler altı çizili, nakit bakiye ve para yatırma her sayfada sağ üstte. */}
-      <nav className="border-b border-white bg-black px-4 sm:px-7 py-3 lg:py-0 lg:h-16 flex flex-wrap items-center gap-x-7 gap-y-2 sticky top-0 z-20">
-        <h1 className="text-2xl font-bold text-emerald-400 tracking-wide cursor-pointer" onClick={() => setAktifSekme('portfoy')}>
+      <nav className="bg-zemin px-4 sm:px-7 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 sticky top-0 z-20">
+        <h1 className="text-xl font-semibold tracking-tight cursor-pointer" onClick={() => setAktifSekme('portfoy')}>
           {/* Ürün adında Borsa İstanbul'un markası (BIST) kullanılmaz. */}
-          Borsa <span className="text-white font-medium text-lg">Terminal</span>
+          Borsa <span className="text-murekkep-3 font-medium">Terminal</span>
         </h1>
-        <div className="order-3 lg:order-none w-full lg:w-auto h-10 lg:h-full flex">
+        <div className="order-3 lg:order-none w-fit max-w-full overflow-x-auto flex gap-1 p-1 rounded-full bg-dolgu">
           <button onClick={() => setAktifSekme('portfoy')} className={sekmeStili('portfoy')}>Portföyüm ({portfoy.length})</button>
           <button onClick={() => setAktifSekme('piyasa')} className={sekmeStili('piyasa')}>Piyasa</button>
           <button onClick={() => setAktifSekme('gecmis')} className={sekmeStili('gecmis')}>İşlem Geçmişi</button>
         </div>
         {/* Açık olan kişisel hesabın sahibi. */}
-        {hesapAdi && <p className="text-xs text-slate-400">Yatırım hesabı: <span className="text-white font-medium">{hesapAdi}</span></p>}
+        {hesapAdi && <p className="order-2 lg:order-none text-sm text-murekkep-3">Yatırım hesabı: <span className="text-murekkep font-medium">{hesapAdi}</span></p>}
         <div className="ml-auto flex items-center gap-3 relative">
           <div className="text-right">
-            <p className="text-slate-400 text-xs">Nakit Bakiye</p>
-            <p className="font-bold text-white whitespace-nowrap">{tl(nakitBakiye)}</p>
+            <p className="text-murekkep-3 text-xs">Nakit Bakiye</p>
+            <p className="font-bold text-murekkep whitespace-nowrap">{tl(nakitBakiye)}</p>
           </div>
           <button
             onClick={() => setParaPaneliAcik(!paraPaneliAcik)}
             aria-expanded={paraPaneliAcik}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap"
+            className="bg-vurgu hover:bg-vurgu-koyu text-white px-5 py-2.5 rounded-full text-sm font-semibold transition whitespace-nowrap"
           >
             Para Yatır
           </button>
           {paraPaneliAcik && (
-            <div className="acilir-gecis absolute right-0 top-full mt-3 w-72 bg-black border border-white rounded-xl p-4 space-y-2">
+            <div className="acilir-gecis absolute right-0 top-full mt-3 w-72 bg-yuzey shadow-xl rounded-3xl p-5 space-y-2">
               {/* Yatırım hesabına para yalnızca bankadan gelir. Aktarım banka uygulamasından başlatılır. */}
-              <p className="text-sm text-slate-300">Çekilebilir: <span className="font-medium text-white">{tl(cekilebilirTutar(nakitHareketleri))}</span></p>
+              <p className="text-sm text-murekkep-2">Çekilebilir: <span className="font-medium text-murekkep">{tl(cekilebilirTutar(nakitHareketleri))}</span></p>
               {/* Bankanın içindeyken yeni pencere açılmaz. */}
               {hesapAdi !== null ? (
-                <p className="text-xs text-slate-400">Para yatırmak veya çekmek için bu sayfanın üstündeki aktarım alanını kullanın.</p>
+                <p className="text-xs text-murekkep-3">Para yatırmak veya çekmek için bu sayfanın üstündeki aktarım alanını kullanın.</p>
               ) : bankaKokeni() ? (
                 <>
-                  <p className="text-xs text-slate-400">Para yatırmak veya çekmek için Banka Simülasyonu'nda Hesabım sayfasındaki Yatırım hesabı bölümünü kullanın.</p>
+                  <p className="text-xs text-murekkep-3">Para yatırmak veya çekmek için Banka Simülasyonu'nda Hesabım sayfasındaki Yatırım hesabı bölümünü kullanın.</p>
                   <button
                     onClick={() => window.open(bankaKokeni(), 'banka-simulasyonu')}
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg font-medium transition"
+                    className="w-full bg-vurgu hover:bg-vurgu-koyu text-white px-4 py-2.5 rounded-full font-semibold transition"
                   >
                     Bankayı aç
                   </button>
                 </>
               ) : (
-                <p className="text-xs text-slate-400">Banka bağlantısı tanımlı değil.</p>
+                <p className="text-xs text-murekkep-3">Banka bağlantısı tanımlı değil.</p>
               )}
-              <p className="text-xs text-slate-500">Simülasyon: gerçek para değildir.</p>
+              <p className="text-xs text-murekkep-3">Simülasyon: gerçek para değildir.</p>
             </div>
           )}
         </div>
@@ -862,11 +863,11 @@ function App({ hesapAdi = null }) {
       <GostergeSeridi />
 
       {/* key sayesinde her sekme değişiminde perde yeniden açılır. Tıklamaları engellemez. */}
-      <div key={aktifSekme} className="perde-gecisi fixed inset-0 z-10 bg-black pointer-events-none" aria-hidden="true" />
+      <div key={aktifSekme} className="perde-gecisi fixed inset-0 z-10 bg-zemin pointer-events-none" aria-hidden="true" />
       <main className={`p-4 sm:p-7 mx-auto space-y-5 ${aktifSekme === 'piyasa' ? 'max-w-[1800px]' : 'max-w-[1400px]'}`}>
         {/* Ücretsiz sunucu uykudan uyanırken ilk veri bir dakika kadar gecikebilir, ziyaretçi bunu bilsin. */}
         {hisseler.length === 0 && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+          <div className="rounded-xl border border-uyari/40 bg-uyari/10 px-4 py-3 text-sm text-uyari">
             {piyasaHatasi
               ? 'Sunucuya ulaşılamadı, yeniden deneniyor...'
               : 'Piyasa verileri yükleniyor. Sunucu uyku modundaysa ilk açılış bir dakika kadar sürebilir.'}
@@ -876,7 +877,7 @@ function App({ hesapAdi = null }) {
         {aktifSekme === 'piyasa' && (
           // Orta genişlikte liste solda sabit durur, grafik ve al/sat sağda alt alta. Telefonda liste grafiğin hemen altına gelir.
           <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)_330px] xl:h-[calc(100vh-11rem)] xl:min-h-[640px]">
-            <section className="@container order-2 lg:order-none lg:row-span-2 xl:row-span-1 min-w-0 bg-black rounded-xl border border-white flex flex-col h-[60vh] lg:h-[calc(100vh-6rem)] lg:sticky lg:top-20 lg:self-start xl:static xl:h-auto xl:self-auto xl:min-h-0 overflow-hidden">
+            <section className="@container order-2 lg:order-none lg:row-span-2 xl:row-span-1 min-w-0 bg-yuzey rounded-3xl flex flex-col h-[60vh] lg:h-[calc(100vh-6rem)] lg:sticky lg:top-20 lg:self-start xl:static xl:h-auto xl:self-auto xl:min-h-0 overflow-hidden">
               <HisseListesi
                 hisseler={hisseler}
                 aramaMetni={aramaMetni}
@@ -890,13 +891,13 @@ function App({ hesapAdi = null }) {
               />
             </section>
 
-            <section className={`min-w-0 bg-black border border-white flex flex-col overflow-hidden ${grafikTamEkran ? 'fixed inset-0 z-50 rounded-none' : 'order-1 lg:order-none rounded-xl h-[560px] xl:h-auto xl:min-h-0'}`}>
+            <section className={`min-w-0 bg-yuzey flex flex-col overflow-hidden ${grafikTamEkran ? 'fixed inset-0 z-50 rounded-none' : 'order-1 lg:order-none rounded-3xl h-[560px] xl:h-auto xl:min-h-0'}`}>
               {seciliHisse ? (
                 <>
-                  <div className="px-5 py-3 border-b border-white/20 flex flex-wrap items-center gap-x-6 gap-y-2 shrink-0">
+                  <div className="px-5 py-3 border-b border-cizgi flex flex-wrap items-center gap-x-6 gap-y-2 shrink-0">
                     <div className="min-w-0">
-                      <h3 className="text-2xl font-bold text-white">{seciliHisse.sembol}</h3>
-                      <p className="text-xs text-slate-400 truncate">{[seciliGuncel.ad !== seciliGuncel.sembol && seciliGuncel.ad, seciliGuncel.sektor].filter(Boolean).join(' · ')}</p>
+                      <h3 className="text-2xl font-bold text-murekkep">{seciliHisse.sembol}</h3>
+                      <p className="text-xs text-murekkep-3 truncate">{[seciliGuncel.ad !== seciliGuncel.sembol && seciliGuncel.ad, seciliGuncel.sektor].filter(Boolean).join(' · ')}</p>
                     </div>
                     <div className="flex items-baseline gap-3">
                       {/* Panelde fiyat güncel kalır. */}
@@ -906,13 +907,13 @@ function App({ hesapAdi = null }) {
                     <div className="ml-auto flex gap-1">
                       <button
                         onClick={() => setGrafikTipi('mum')}
-                        className={`px-2 py-1 rounded text-xs font-medium transition ${grafikTipi === 'mum' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'mum' ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         Mum
                       </button>
                       <button
                         onClick={() => setGrafikTipi('cizgi')}
-                        className={`px-2 py-1 rounded text-xs font-medium transition ${grafikTipi === 'cizgi' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'cizgi' ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         Çizgi
                       </button>
@@ -920,7 +921,7 @@ function App({ hesapAdi = null }) {
                         onClick={tamEkranDegistir}
                         aria-label={grafikTamEkran ? 'Tam ekrandan çık' : 'Grafiği tam ekran aç'}
                         title={grafikTamEkran ? 'Tam ekrandan çık (Esc)' : 'Tam ekran'}
-                        className="ml-1 px-2 py-1 rounded text-xs font-medium transition bg-slate-700 text-slate-300 hover:bg-slate-600"
+                        className="ml-1 px-3 py-1.5 rounded-full text-xs font-medium transition bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu"
                       >
                         {grafikTamEkran ? '✕ Küçült' : '⛶ Tam Ekran'}
                       </button>
@@ -931,18 +932,18 @@ function App({ hesapAdi = null }) {
                       <button
                         key={secenek.kod}
                         onClick={() => setGrafikDonemi(secenek.kod)}
-                        className={`px-2 py-1 rounded text-xs font-medium transition ${grafikDonemi === secenek.kod ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikDonemi === secenek.kod ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         {secenek.ad}
                       </button>
                     ))}
-                    <span className="mx-2 h-5 w-px bg-white/20" />
+                    <span className="mx-2 h-5 w-px bg-cizgi" />
                     {GRAFIK_GOSTERGELERI.map((g) => (
                       <button
                         key={g.kod}
                         onClick={() => gostergeDegistir(g.kod)}
                         aria-pressed={grafikGostergeleri.includes(g.kod)}
-                        className={`px-2 py-1 rounded text-xs font-medium transition ${grafikGostergeleri.includes(g.kod) ? 'text-amber-400 ring-1 ring-amber-400' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikGostergeleri.includes(g.kod) ? 'text-uyari ring-1 ring-uyari' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         {g.ad}
                       </button>
@@ -952,7 +953,7 @@ function App({ hesapAdi = null }) {
                   <div className="flex-1 min-h-0 w-full px-2 pb-2 overflow-hidden relative">
                       {/* Grafik için yükleniyor ve veri yok durumları ayrıldı. */}
                       {grafikSonucu.sembol !== seciliHisse.sembol || grafikSonucu.donem !== grafikDonemi ? (
-                          <div className="icerik-gecisi w-full h-full flex items-center justify-center text-slate-500 text-sm">
+                          <div className="icerik-gecisi w-full h-full flex items-center justify-center text-murekkep-3 text-sm">
                               Grafik Yükleniyor...
                           </div>
                       ) : grafikSonucu.veri.length > 0 ? (
@@ -965,30 +966,30 @@ function App({ hesapAdi = null }) {
                             />
                           </div>
                       ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-500 text-sm">
+                          <div className="w-full h-full flex items-center justify-center text-murekkep-3 text-sm">
                               Grafik verisi alınamadı.
                           </div>
                       )}
                   </div>
                 </>
               ) : (
-                <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Piyasa Verileri Yükleniyor...</div>
+                <div className="flex-1 flex items-center justify-center text-murekkep-3 text-sm">Piyasa Verileri Yükleniyor...</div>
               )}
             </section>
 
-            <div className="order-3 lg:order-none min-w-0 bg-black rounded-xl border border-white xl:min-h-0 xl:overflow-y-auto">
+            <div className="order-3 lg:order-none min-w-0 bg-yuzey rounded-3xl xl:min-h-0 xl:overflow-y-auto">
               {seciliHisse && (
-                <div className="p-4 border-b border-white/20 space-y-2.5">
-                  <h3 className="text-[11px] font-semibold tracking-widest text-slate-400">AL / SAT</h3>
+                <div className="p-4 border-b border-cizgi space-y-2.5">
+                  <h3 className="text-[11px] font-semibold tracking-widest text-murekkep-3">AL / SAT</h3>
                   <div className="flex gap-2">
                     <button
-                      className={`flex-1 py-2 rounded-lg font-medium transition ${islemTipi === 'AL' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                      className={`flex-1 py-2.5 rounded-full font-semibold transition ${islemTipi === 'AL' ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       onClick={() => setIslemTipi('AL')}
                     >
                       ALIŞ
                     </button>
                     <button
-                      className={`flex-1 py-2 rounded-lg font-medium transition ${islemTipi === 'SAT' ? 'bg-red-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                      className={`flex-1 py-2.5 rounded-full font-semibold transition ${islemTipi === 'SAT' ? 'bg-[#a3271f] text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       onClick={() => setIslemTipi('SAT')}
                     >
                       SATIŞ
@@ -1003,12 +1004,12 @@ function App({ hesapAdi = null }) {
                       value={lotMiktari}
                       onChange={(e) => setLotMiktari(e.target.value)}
                       aria-label="Lot miktarı"
-                      className="min-w-0 flex-1 bg-black border border-white rounded-lg px-4 py-2 text-white focus:outline-none focus:border-emerald-500 transition"
+                      className="min-w-0 flex-1 bg-yuzey border border-cizgi-koyu rounded-xl px-4 py-2 text-murekkep focus:outline-none focus:border-vurgu transition"
                       placeholder="Lot miktarı"
                     />
                     <button
                       onClick={() => setLotMiktari(String(enFazlaLot(islemTipi, nakitBakiye, seciliFiyat, eldekiLot)))}
-                      className="bg-slate-700 hover:bg-slate-600 text-white px-3 rounded-lg text-sm transition whitespace-nowrap"
+                      className="bg-dolgu hover:bg-dolgu-koyu text-murekkep px-3 rounded-xl text-sm transition whitespace-nowrap"
                     >
                       En fazla
                     </button>
@@ -1016,20 +1017,20 @@ function App({ hesapAdi = null }) {
 
                   {/*İşlem panelinde nakit bakiye gösterilecek.*/}
                   <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-                    <span><span className="text-slate-400">Nakit </span><span className="font-medium text-slate-200">{tl(nakitBakiye)}</span></span>
-                    <span><span className="text-slate-400">Portföydeki Lot </span><span className="font-medium text-slate-200">{eldekiLot}</span></span>
+                    <span><span className="text-murekkep-3">Nakit </span><span className="font-medium text-murekkep">{tl(nakitBakiye)}</span></span>
+                    <span><span className="text-murekkep-3">Portföydeki Lot </span><span className="font-medium text-murekkep">{eldekiLot}</span></span>
                   </div>
 
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-slate-400">Toplam Tutar</span>
-                    <span className="text-lg font-bold text-white">
+                    <span className="text-sm text-murekkep-3">Toplam Tutar</span>
+                    <span className="text-lg font-bold text-murekkep">
                       {lotMiktariniCoz(lotMiktari) ? tl(seciliFiyat * lotMiktariniCoz(lotMiktari)) : tl(0)}
                     </span>
                   </div>
 
                   <button
                     onClick={islemOnayla}
-                    className={`w-full py-3 rounded-lg font-bold transition ${islemTipi === 'AL' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-red-600 hover:bg-red-500'}`}
+                    className={`w-full py-3 rounded-full font-semibold text-white transition ${islemTipi === 'AL' ? 'bg-vurgu hover:bg-vurgu-koyu' : 'bg-[#a3271f] hover:bg-[#86201a]'}`}
                   >
                     {islemTipi === 'AL' ? 'ALIŞ EMRİ GÖNDER' : 'SATIŞ EMRİ GÖNDER'}
                   </button>
@@ -1052,10 +1053,10 @@ function App({ hesapAdi = null }) {
           <>
             {/* Hiç kaydı olmayan ziyaretçi için kısa tanıtım ve örnek portföy. */}
             {!kayitVar && (
-              <section className="rounded-xl border border-emerald-500/60 bg-emerald-500/5 p-5 flex flex-wrap items-center gap-4">
+              <section className="rounded-3xl bg-yuzey p-6 flex flex-wrap items-center gap-4">
                 <div className="min-w-0 flex-1 basis-80">
-                  <h2 className="text-lg font-bold text-white">Borsa Terminal'e hoş geldiniz</h2>
-                  <p className="text-sm text-slate-300 mt-1">
+                  <h2 className="text-lg font-bold text-murekkep">Borsa Terminal'e hoş geldiniz</h2>
+                  <p className="text-sm text-murekkep-2 mt-1">
                     {/* Kişisel hesapta örnek portföy önerilmez. */}
                     {hesapAdi !== null ? 'Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Bankadan para yatırıp kendi portföyünüzü oluşturun.'
                       : 'Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Hızlıca görmek için son 3 ayın gerçek fiyatlarıyla kurulmuş örnek portföyü yükleyin ya da bankadan para yatırıp kendi portföyünüzü oluşturun.'}
@@ -1066,13 +1067,13 @@ function App({ hesapAdi = null }) {
                   {hesapAdi === null && <button
                     onClick={demoYukle}
                     disabled={demoYukleniyor}
-                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap"
+                    className="bg-vurgu hover:bg-vurgu-koyu disabled:opacity-60 text-white px-4 py-2 rounded-xl text-sm font-medium transition whitespace-nowrap"
                   >
                     {demoYukleniyor ? 'Yükleniyor...' : 'Demo portföyü yükle'}
                   </button>}
                   <button
                     onClick={() => setAktifSekme('piyasa')}
-                    className="border border-white hover:bg-white/10 text-white px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap"
+                    className="bg-dolgu hover:bg-dolgu-koyu text-murekkep px-5 py-2.5 rounded-full text-sm font-semibold transition whitespace-nowrap"
                   >
                     Piyasaya git
                   </button>
@@ -1080,7 +1081,7 @@ function App({ hesapAdi = null }) {
               </section>
             )}
              {eskiFiyatSayisi > 0 && (
-               <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-300">
+               <div className="rounded-xl border border-uyari/40 bg-uyari/10 px-4 py-2 text-sm text-uyari">
                  {hisseler.length === 0 && !piyasaHatasi
                    ? 'Güncel fiyatlar yükleniyor, son alınan fiyatlar gösteriliyor.'
                    : `${eskiFiyatSayisi} hisse güncel fiyat yerine son alınan fiyatla hesaplandı.`}
@@ -1113,23 +1114,23 @@ function App({ hesapAdi = null }) {
               {pastaGrafikVerisi.length > 0 && <PortfoyDagilimi veri={pastaGrafikVerisi} />}
             </div>
 
-            <section className="bg-black rounded-xl border border-white">
+            <section className="bg-yuzey rounded-3xl">
               {/* Kayıt varsa portföyü sıfırlama düğmesi. */}
               <div className="flex items-center justify-between gap-3 p-5 pb-3">
                 <h3 className="font-medium">Hisselerim</h3>
                 {kayitVar && (
-                  <button onClick={portfoyuSifirla} className="text-xs text-slate-400 hover:text-red-400 transition">
+                  <button onClick={portfoyuSifirla} className="text-xs text-murekkep-3 hover:text-azalis transition">
                     Portföyü sıfırla
                   </button>
                 )}
               </div>
               {portfoy.length === 0 ? (
-                <div className="text-center pb-8 pt-3 text-slate-500">Portföyünüzde hisse bulunmuyor.</div>
+                <div className="text-center pb-8 pt-3 text-murekkep-3">Portföyünüzde hisse bulunmuyor.</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse whitespace-nowrap">
                     <thead>
-                      <tr className="border-b border-white text-slate-400 text-sm">
+                      <tr className="border-b border-cizgi text-murekkep-3 text-sm">
                         <th className="py-3 pl-5 pr-4 font-medium">Sembol</th>
                         <th className="py-3 px-4 text-right font-medium">Lot</th>
                         <th className="py-3 px-4 text-right font-medium">Maliyet</th>
@@ -1148,13 +1149,13 @@ function App({ hesapAdi = null }) {
                         const { karZarar, karZararYuzde } = karZararHesapla(item, guncelFiyat);
 
                         return (
-                          <tr key={index} className="border-b border-white/20 last:border-b-0 hover:bg-slate-700/30 transition">
-                            <td className="py-3 pl-5 pr-4 font-bold text-emerald-400">{item.sembol}</td>
-                            <td className="py-3 px-4 text-right text-slate-300 font-medium">{item.lot}</td>
+                          <tr key={index} className="border-b border-cizgi last:border-b-0 hover:bg-dolgu transition">
+                            <td className="py-3 pl-5 pr-4 font-bold text-artis">{item.sembol}</td>
+                            <td className="py-3 px-4 text-right text-murekkep-2 font-medium">{item.lot}</td>
                             <td className="py-3 px-4 text-right">{tl(item.maliyet)}</td>
                             <td className="py-3 px-4 text-right">
                               {tl(guncelFiyat)}
-                              {fiyatEskiMi(item) && <span className="ml-2 text-xs text-amber-300">son veri</span>}
+                              {fiyatEskiMi(item) && <span className="ml-2 text-xs text-uyari">son veri</span>}
                             </td>
                             <td className="py-3 px-4 text-right">{tl(guncelFiyat * item.lot)}</td>
                             <td className={`py-3 px-4 text-right font-medium ${karRengi(karZarar)}`}>
@@ -1165,7 +1166,7 @@ function App({ hesapAdi = null }) {
                                 onClick={() => { hisseSec(guncelVeri); setIslemTipi('SAT'); setAktifSekme('piyasa'); }}
                                 disabled={!guncelVeri}
                                 title={guncelVeri ? undefined : 'Güncel fiyat alınamadı'}
-                                className="bg-slate-700 hover:bg-red-600 text-white px-3 py-1 rounded text-sm transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-slate-700"
+                                className="bg-dolgu hover:bg-[#a3271f] hover:text-white text-murekkep px-4 py-1.5 rounded-full text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-dolgu"
                               >
                                 Sat
                               </button>
@@ -1182,17 +1183,17 @@ function App({ hesapAdi = null }) {
         )}
 
         {aktifSekme === 'gecmis' && (
-          <section className="bg-black rounded-xl p-6 border border-white shadow-sm">
-            <h3 className="text-lg font-medium border-b border-white pb-4 mb-4">İşlem Kayıtları (Trade Logs)</h3>
+          <section className="bg-yuzey rounded-3xl p-6">
+            <h3 className="text-lg font-medium border-b border-cizgi pb-4 mb-4">İşlem Kayıtları (Trade Logs)</h3>
 
             
             {islemGecmisi.length === 0 ? (
-              <div className="text-center py-8 text-slate-500">Henüz hiçbir alım/satım yapmadınız.</div>
+              <div className="text-center py-8 text-murekkep-3">Henüz hiçbir alım/satım yapmadınız.</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-white text-slate-400 text-sm">
+                    <tr className="border-b border-cizgi text-murekkep-3 text-sm">
                       <th className="pb-3 pl-2">Tarih / Saat</th>
                       <th className="pb-3 text-center">İşlem</th>
                       <th className="pb-3">Sembol</th>
@@ -1205,18 +1206,18 @@ function App({ hesapAdi = null }) {
                   </thead>
                   <tbody>
                     {islemGecmisi.map((islem) => (
-                      <tr key={islem.id} className="border-b border-white/20 hover:bg-slate-700/30 transition">
-                        <td className="py-4 pl-2 text-sm text-slate-300">{islem.tarih}</td>
+                      <tr key={islem.id} className="border-b border-cizgi hover:bg-dolgu transition">
+                        <td className="py-4 pl-2 text-sm text-murekkep-2">{islem.tarih}</td>
                         <td className="py-4 text-center">
-                          <span className={`px-2 py-1 text-xs font-bold rounded ${islem.tip === 'AL' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                          <span className={`px-2 py-1 text-xs font-bold rounded-full ${islem.tip === 'AL' ? 'bg-artis/10 text-artis' : 'bg-azalis/10 text-azalis'}`}>
                             {islem.tip}
                           </span>
                         </td>
-                        <td className="py-4 font-bold text-white">
+                        <td className="py-4 font-bold text-murekkep">
                           {islem.sembol}
                           {/* Bölünmeyle düzeltilen ve bölünme küsuratı olarak satılan kayıtlar işaretlenir. */}
-                          {islem.bolunme > 1 && <span className="ml-2 text-xs font-normal text-amber-300">bölünme ×{islem.bolunme.toLocaleString('tr-TR')}</span>}
-                          {islem.kusurat && <span className="ml-2 text-xs font-normal text-amber-300">küsurat</span>}
+                          {islem.bolunme > 1 && <span className="ml-2 text-xs font-normal text-uyari">bölünme ×{islem.bolunme.toLocaleString('tr-TR')}</span>}
+                          {islem.kusurat && <span className="ml-2 text-xs font-normal text-uyari">küsurat</span>}
                         </td>
                         <td className="py-4 text-right text-sm">{islem.fiyat.toFixed(2)} ₺</td>
                         <td className="py-4 text-right text-sm">{islem.lot.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}</td>
@@ -1224,11 +1225,11 @@ function App({ hesapAdi = null }) {
                           {islem.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺
                         </td>
                         {Number.isFinite(islem.karZarar) ? (
-                          <td className={`py-4 text-right pr-2 font-medium ${islem.karZarar >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                          <td className={`py-4 text-right pr-2 font-medium ${islem.karZarar >= 0 ? 'text-artis' : 'text-azalis'}`}>
                             {islem.karZarar > 0 ? '+' : ''}{islem.karZarar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺
                           </td>
                         ) : (
-                          <td className="py-4 text-right pr-2 font-medium text-slate-500">—</td>
+                          <td className="py-4 text-right pr-2 font-medium text-murekkep-3">—</td>
                         )}
                       </tr>
                     ))}
@@ -1238,14 +1239,14 @@ function App({ hesapAdi = null }) {
             )}
 
             {/*Nakit hareketleri tablosu. */}
-            <h3 className="text-lg font-medium border-b border-white pb-4 mb-4 mt-8">Nakit Hareketleri</h3>
+            <h3 className="text-lg font-medium border-b border-cizgi pb-4 mb-4 mt-8">Nakit Hareketleri</h3>
             {nakitHareketleri.length === 0 ? (
-              <div className="text-center py-8 text-slate-500">Henüz nakit hareketi yok.</div>
+              <div className="text-center py-8 text-murekkep-3">Henüz nakit hareketi yok.</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-white text-slate-400 text-sm">
+                    <tr className="border-b border-cizgi text-murekkep-3 text-sm">
                       <th className="pb-3 pl-2">Tarih / Saat</th>
                       <th className="pb-3">Tür</th>
                       <th className="pb-3">Açıklama</th>
@@ -1254,11 +1255,11 @@ function App({ hesapAdi = null }) {
                   </thead>
                   <tbody>
                     {nakitHareketleri.map((hareket) => (
-                      <tr key={hareket.id} className="border-b border-white/20 hover:bg-slate-700/30 transition">
-                        <td className="py-4 pl-2 text-sm text-slate-300">{hareket.tarih}</td>
+                      <tr key={hareket.id} className="border-b border-cizgi hover:bg-dolgu transition">
+                        <td className="py-4 pl-2 text-sm text-murekkep-2">{hareket.tarih}</td>
                         <td className="py-4 text-sm">{hareket.tip}</td>
-                        <td className="py-4 text-sm text-slate-300">{hareket.aciklama}</td>
-                        <td className={`py-4 text-right pr-2 font-medium ${hareket.tutar >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        <td className="py-4 text-sm text-murekkep-2">{hareket.aciklama}</td>
+                        <td className={`py-4 text-right pr-2 font-medium ${hareket.tutar >= 0 ? 'text-artis' : 'text-azalis'}`}>
                           {hareket.tutar > 0 ? '+' : ''}{hareket.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺
                         </td>
                       </tr>
@@ -1272,13 +1273,13 @@ function App({ hesapAdi = null }) {
       </main>
       {/* Her sayfada görünen uyarı ve kaynak kod bağlantısı. */}
       {/* Veri kaynakları, bağımsızlık ve marka bildirimi eklendi. */}
-      <footer className="border-t border-white/20 px-4 sm:px-7 py-4 text-xs text-slate-500 flex flex-wrap justify-between gap-x-6 gap-y-2">
+      <footer className="border-t border-cizgi px-4 sm:px-7 py-4 text-xs text-murekkep-3 flex flex-wrap justify-between gap-x-6 gap-y-2">
         <div className="space-y-1 max-w-4xl">
           <p>Eğitim amaçlı, ticari olmayan bir simülasyondur. Gerçek emir gönderilmez, gerçek para kullanılmaz, yatırım tavsiyesi değildir.</p>
           <p>Fiyatlar Yahoo Finance'ten gecikmeli alınır ve doğruluğu garanti edilmez. Şirket adları İş Yatırım'dan, endeks üyeleri ve sektörler KAP'tan alınır.</p>
           <p>Bu site Borsa İstanbul, Yahoo, KAP veya İş Yatırım ile bağlantılı değildir. BIST ve BIST 100, Borsa İstanbul A.Ş.'nin markalarıdır.</p>
         </div>
-        <a href="https://github.com/ibrahim1y/BIST-Terminal" target="_blank" rel="noreferrer" className="hover:text-white transition">Kaynak kod: GitHub</a>
+        <a href="https://github.com/ibrahim1y/BIST-Terminal" target="_blank" rel="noreferrer" className="hover:text-murekkep transition">Kaynak kod: GitHub</a>
       </footer>
     </div>
   )

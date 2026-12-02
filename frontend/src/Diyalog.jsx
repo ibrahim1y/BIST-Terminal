@@ -9,20 +9,20 @@ export default function Diyalog() {
   if (!pencere) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
       <div
         role="alertdialog"
         aria-modal="true"
         aria-label={pencere.onay ? 'Onay' : 'Bilgi'}
         onKeyDown={(e) => { if (e.key === 'Escape') pencere.kapat(false); }}
-        className="acilir-gecis w-full max-w-sm bg-black border border-white rounded-xl p-5 space-y-4"
+        className="acilir-gecis w-full max-w-sm bg-yuzey rounded-3xl p-6 space-y-4"
       >
-        <p className="text-sm text-slate-200 whitespace-pre-line">{pencere.mesaj}</p>
+        <p className="text-sm text-murekkep whitespace-pre-line">{pencere.mesaj}</p>
         <div className="flex gap-2 justify-end">
           {pencere.onay && (
             <button
               onClick={() => pencere.kapat(false)}
-              className="border border-white hover:bg-white/10 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+              className="bg-dolgu hover:bg-dolgu-koyu text-murekkep px-5 py-2.5 rounded-full text-sm font-semibold transition"
             >
               Vazgeç
             </button>
@@ -30,7 +30,7 @@ export default function Diyalog() {
           <button
             ref={dugme}
             onClick={() => pencere.kapat(true)}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition"
+            className="bg-vurgu hover:bg-vurgu-koyu text-white px-5 py-2.5 rounded-full text-sm font-semibold transition"
           >
             Tamam
           </button>

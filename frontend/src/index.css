@@ -1,5 +1,49 @@
 @import "tailwindcss";
 
+/* Renkler görevlerine göre adlandırılır; açık ve koyu temada yalnızca bu değerler değişir. Tema sistem ayarını izler.
+   Yazı tipleri siteyle birlikte sunulur. */
+@theme {
+  --font-sans: 'Inter Variable', Arial, sans-serif;
+  --font-baslik: 'Space Grotesk Variable', 'Inter Variable', Arial, sans-serif;
+  --color-zemin: #f3f6f4;
+  --color-yuzey: #ffffff;
+  --color-dolgu: #e7eeea;
+  --color-dolgu-koyu: #d5dfd9;
+  --color-cizgi: #dbe4df;
+  --color-cizgi-koyu: #8fa098;
+  --color-murekkep: #17221d;
+  --color-murekkep-2: #35443d;
+  --color-murekkep-3: #5a6a63;
+  --color-vurgu: #0f5c4a;
+  --color-vurgu-koyu: #0a4336;
+  --color-artis: #0b6b3f;
+  --color-azalis: #a3271f;
+  --color-uyari: #8a4b00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-zemin: #0e1613;
+    --color-yuzey: #17221d;
+    --color-dolgu: #22302a;
+    --color-dolgu-koyu: #35443d;
+    --color-cizgi: #2a3832;
+    --color-cizgi-koyu: #5a6a63;
+    --color-murekkep: #e7eeea;
+    --color-murekkep-2: #c5d1cb;
+    --color-murekkep-3: #8fa098;
+    --color-vurgu: #14735d;
+    --color-vurgu-koyu: #0f5c4a;
+    --color-artis: #5fd59b;
+    --color-azalis: #ff9a8f;
+    --color-uyari: #f0c36a;
+  }
+}
+
+:root { color-scheme: light dark; }
+body { background: var(--color-zemin); font-family: var(--font-sans); }
+h1, h2, h3, h4 { font-family: var(--font-baslik); }
+
 /* Sayfa, açılır kutu ve grafik geçişleri. Hareket azaltma ayarı açıksa animasyon çalışmaz. */
 /* Sayfa açılırken ekranı kaplayan siyah perde, sol üst köşeden sağ alt köşeye doğru yumuşak kenarlı
    bir çapraz şeritle çekilir. Perde ekrana sabit olduğu için çapraz açılış sayfanın uzunluğundan etkilenmez. */

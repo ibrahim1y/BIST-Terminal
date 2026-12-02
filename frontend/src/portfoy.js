@@ -226,14 +226,14 @@ export const kapaliGunleriCikar = (seri) => seri.filter((nokta, i) => {
 
 
 // Siyah arka planda belirgin görünen grafik renkleri.
-export const GRAFIK_YESIL = '#00ff5e';
-export const GRAFIK_KIRMIZI = '#ff1f1f';
+export const GRAFIK_YESIL = 'var(--color-artis)';
+export const GRAFIK_KIRMIZI = 'var(--color-azalis)';
 
 // Para ve kâr/zarar gösterimi bütün sayfalarda aynı olsun diye tek yerde tutulur.
 export const tl = (tutar) => `${tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 export const isaretliTl = (tutar) => `${tutar > 0 ? '+' : ''}${tl(tutar)}`;
 export const isaretliYuzde = (yuzde) => `${yuzde > 0 ? '+' : ''}${yuzde.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-export const karRengi = (tutar) => (tutar >= 0 ? 'text-emerald-400' : 'text-red-400');
+export const karRengi = (tutar) => (tutar >= 0 ? 'text-artis' : 'text-azalis');
 
 // "En fazla" düğmesi: alışta bakiyenin yettiği, satışta eldeki lot sayısı.
 export const enFazlaLot = (islemTipi, nakitBakiye, fiyat, eldekiLot) => {

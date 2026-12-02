@@ -35,20 +35,20 @@ const GostergeSeridi = () => {
   const acik = piyasaAcikMi(simdi);
 
   return (
-    <div className="border-b border-white/20 bg-black px-4 sm:px-7 py-2 flex items-center gap-x-8 gap-y-2 overflow-x-auto">
-      {gostergeler.length === 0 && <span className="text-xs text-slate-500">Göstergeler yükleniyor...</span>}
+    <div className="border-b border-cizgi px-4 sm:px-7 py-2 flex items-center gap-x-8 gap-y-2 overflow-x-auto">
+      {gostergeler.length === 0 && <span className="text-xs text-murekkep-3">Göstergeler yükleniyor...</span>}
       {gostergeler.map((g) => (
         <div key={g.ad} className="shrink-0">
-          <p className="text-[11px] tracking-wide text-slate-400">{g.ad}</p>
+          <p className="text-[11px] tracking-wide text-murekkep-3">{g.ad}</p>
           <p className="text-sm whitespace-nowrap">
-            <span className="font-bold text-white">{g.deger.toLocaleString('tr-TR', { minimumFractionDigits: g.ondalik, maximumFractionDigits: g.ondalik })}</span>
+            <span className="font-bold text-murekkep">{g.deger.toLocaleString('tr-TR', { minimumFractionDigits: g.ondalik, maximumFractionDigits: g.ondalik })}</span>
             <span className={`ml-2 text-xs font-semibold ${karRengi(g.degisim)}`}>{isaretliYuzde(g.degisim)}</span>
           </p>
         </div>
       ))}
       <div className="ml-auto shrink-0 flex items-center gap-4 text-sm">
-        <span className="flex items-center gap-2 text-slate-300">
-          <span className={`w-2 h-2 rounded-full ${acik ? 'bg-[#00ff5e]' : 'bg-slate-500'}`} />
+        <span className="flex items-center gap-2 text-murekkep-2">
+          <span className={`w-2 h-2 rounded-full ${acik ? 'bg-artis' : 'bg-cizgi-koyu'}`} />
           {acik ? 'Piyasa Açık' : 'Piyasa Kapalı'}
         </span>
         <span className="font-bold tabular-nums">
