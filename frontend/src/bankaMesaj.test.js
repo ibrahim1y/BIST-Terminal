@@ -28,7 +28,7 @@ describe('bankaKokenleri', () => {
 
 describe('istekGecerliMi', () => {
   it('bankadan ve pencereyi açandan gelen isteği kabul eder', () => {
-    for (const tur of ['HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR']) {
+    for (const tur of ['TEMA', 'HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR']) {
       expect(istekGecerliMi(olay({}, { tur }), [KOKEN], acan)).toBe(true);
     }
   });

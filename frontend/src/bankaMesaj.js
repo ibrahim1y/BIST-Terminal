@@ -5,7 +5,8 @@ export const PROTOKOL_SURUMU = 1;
 export const BANKA_KAYNAGI = 'banka-simulasyonu';
 export const PLATFORM_KAYNAGI = 'yatirim-platformu';
 // HESAP_AC, gömülü açılan terminale hangi kişisel hesabın açılacağını bildirir.
-const ISTEKLER = ['HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR'];
+// TEMA, bankanın seçili temasını bildirir.
+const ISTEKLER = ['TEMA', 'HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR'];
 
 // Birden fazla adres boşlukla ayrılarak verilebilir (ör. bankanın sitesi ve masaüstü uygulaması).
 export const bankaKokenleri = (adresler = import.meta.env?.VITE_BANKA_ADRESI) => (adresler ?? '').split(/\s+/).flatMap((adres) => {

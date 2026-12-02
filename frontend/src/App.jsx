@@ -59,7 +59,7 @@ import { depo } from './depo';
 // Gömülü sayfada alert ve confirm çalışmadığı için uygulama içi pencereler kullanılır.
 import { bildir, onayla } from './bildirim';
 // Grafik renkleri açık ve koyu temaya göre değişir.
-import { useTema } from './tema';
+import { temaDegistir, useTema, useTemaAdi } from './tema';
 import HisseListesi from './HisseListesi';
 import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
@@ -317,6 +317,7 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
 
 // hesapAdi yalnızca bankanın içinde, kişisel hesapla açıldığında verilir.
 function App({ hesapAdi = null }) {
+  const koyuTema = useTemaAdi() === 'koyu';
   // Uygulama portföy sekmesiyle açılır.
   const [aktifSekme, setAktifSekme] = useState('portfoy'); 
   const [hisseler, setHisseler] = useState([]);
@@ -824,6 +825,19 @@ function App({ hesapAdi = null }) {
         {/* Açık olan kişisel hesabın sahibi. */}
         {hesapAdi && <p className="order-2 lg:order-none text-sm text-murekkep-3">Yatırım hesabı: <span className="text-murekkep font-medium">{hesapAdi}</span></p>}
         <div className="ml-auto flex items-center gap-3 relative">
+          {/* Bankanın içindeyken temayı banka belirler. */}
+          {hesapAdi === null && (
+            <button
+              onClick={temaDegistir}
+              aria-label={koyuTema ? 'Açık temaya geç' : 'Koyu temaya geç'}
+              title={koyuTema ? 'Açık temaya geç' : 'Koyu temaya geç'}
+              className="size-10 flex items-center justify-center rounded-full bg-dolgu hover:bg-dolgu-koyu text-murekkep transition"
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d={koyuTema ? 'M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0' : 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5'} />
+              </svg>
+            </button>
+          )}
           <div className="text-right">
             <p className="text-murekkep-3 text-xs">Nakit Bakiye</p>
             <p className="font-bold text-murekkep whitespace-nowrap">{tl(nakitBakiye)}</p>
@@ -907,13 +921,13 @@ function App({ hesapAdi = null }) {
                     <div className="ml-auto flex gap-1">
                       <button
                         onClick={() => setGrafikTipi('mum')}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'mum' ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'mum' ? 'bg-murekkep text-zemin' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         Mum
                       </button>
                       <button
                         onClick={() => setGrafikTipi('cizgi')}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'cizgi' ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikTipi === 'cizgi' ? 'bg-murekkep text-zemin' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         Çizgi
                       </button>
@@ -932,7 +946,7 @@ function App({ hesapAdi = null }) {
                       <button
                         key={secenek.kod}
                         onClick={() => setGrafikDonemi(secenek.kod)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikDonemi === secenek.kod ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${grafikDonemi === secenek.kod ? 'bg-murekkep text-zemin' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`}
                       >
                         {secenek.ad}
                       </button>

@@ -124,7 +124,7 @@ const PortfoyGrafigi = ({ analiz, seri, yukleniyor, donemKariHazir, donemler, do
   const karGorunumu = gorunum === 'kar';
   const reddedilenler = analiz?.warnings.rejected_sales ?? [];
   const eksikFiyatlar = analiz?.warnings.missing_prices ?? [];
-  const dugmeStili = (secili) => `px-3 py-1.5 rounded-full text-xs font-medium transition ${secili ? 'bg-vurgu text-white' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`;
+  const dugmeStili = (secili) => `px-3 py-1.5 rounded-full text-xs font-medium transition ${secili ? 'bg-murekkep text-zemin' : 'bg-dolgu text-murekkep-2 hover:bg-dolgu-koyu'}`;
 
   return (
     <section className="min-w-0 bg-yuzey rounded-3xl">

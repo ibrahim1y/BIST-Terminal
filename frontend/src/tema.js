@@ -7,11 +7,42 @@ const TEMALAR = {
   koyu: { zemin: '#17221d', yazi: '#8fa098', izgara: '#22302a', cerceve: '#2a3832', artis: '#5fd59b', azalis: '#ff9a8f', artisSoluk: 'rgba(95, 213, 155, 0.35)', azalisSoluk: 'rgba(255, 154, 143, 0.35)' },
 };
 
-const sorgu = () => window.matchMedia?.('(prefers-color-scheme: dark)');
-const abone = (haber) => {
-  const m = sorgu();
-  m?.addEventListener('change', haber);
-  return () => m?.removeEventListener('change', haber);
-};
+// Varsayılan açık temadır. Terminal tek başına açıldığında kullanıcı değiştirir ve seçim bu tarayıcıda hatırlanır;
+// bankanın içindeyken tema bankadan gelir ve saklanmaz. Seçili tema kök öğenin data-tema özniteliğindedir (bkz. index.css).
+const ANAHTAR = 'bist_tema';
+const gomulu = window.parent !== window;
+const dinleyiciler = new Set();
 
-export const useTema = () => (useSyncExternalStore(abone, () => Boolean(sorgu()?.matches)) ? TEMALAR.koyu : TEMALAR.acik);
+const kayitli = () => {
+  if (gomulu) return 'acik';
+  try {
+    return localStorage.getItem(ANAHTAR) === 'koyu' ? 'koyu' : 'acik';
+  } catch {
+    return 'acik';
+  }
+};
+let secili = kayitli();
+const uygula = () => { document.documentElement.dataset.tema = secili; };
+uygula();
+
+export const temaSec = (yeni) => {
+  if ((yeni !== 'acik' && yeni !== 'koyu') || yeni === secili) return;
+  secili = yeni;
+  uygula();
+  if (!gomulu) {
+    try {
+      localStorage.setItem(ANAHTAR, secili);
+    } catch {
+      // depolama kapalıysa seçim yalnızca bu sayfa açıkken geçerlidir
+    }
+  }
+  dinleyiciler.forEach(d => d());
+};
+export const temaDegistir = () => temaSec(secili === 'koyu' ? 'acik' : 'koyu');
+
+const abone = (haber) => {
+  dinleyiciler.add(haber);
+  return () => dinleyiciler.delete(haber);
+};
+export const useTemaAdi = () => useSyncExternalStore(abone, () => secili);
+export const useTema = () => TEMALAR[useTemaAdi()];

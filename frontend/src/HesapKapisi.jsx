@@ -3,6 +3,7 @@ import App from './App';
 import { bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
 import { depoSec, sunucuDeposu } from './depo';
 import Diyalog from './Diyalog';
+import { temaSec } from './tema';
 
 const BOS_ANLIK = { durum: 'HAZIR', nesil: 0, kayipVar: false };
 const bosAbonelik = () => () => {};
@@ -53,7 +54,10 @@ export default function HesapKapisi() {
     };
 
     const dinle = (olay) => {
-      if (istekGecerliMi(olay, kokenler, window.parent) && olay.data.tur === 'HESAP_AC') ac(olay);
+      if (!istekGecerliMi(olay, kokenler, window.parent)) return;
+      // Terminal bankayla aynı temada görünür.
+      if (olay.data.tur === 'TEMA') temaSec(olay.data.veri.tema);
+      if (olay.data.tur === 'HESAP_AC') ac(olay);
     };
     window.addEventListener('message', dinle);
     // Bu mesajda gizli bilgi yoktur. Hangi banka adresinin gömdüğü bilinmediği için hedef belirtilmez.
