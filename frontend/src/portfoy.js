@@ -1,12 +1,14 @@
 // Satış parasının çekilebilir olduğu gün için.
 import { takasiBittiMi } from './takas';
+// Kayıtlar tarayıcıdan veya kişisel hesaptan okunur.
+import { depo } from './depo';
 
 //Kayıt bozuksa veya liste değilse uygulama çökmeyecek, boş liste dönecek. Geçersiz satırlar atılacak.
 export const gecerliPortfoyKaydi = k => typeof k?.sembol === 'string' && [k.lot, k.maliyet, k.fiyat].every(Number.isFinite);
 export const gecerliIslemKaydi = k => typeof k?.sembol === 'string' && [k.lot, k.fiyat, k.tutar].every(Number.isFinite);
 export const kayitliListeyiOku = (anahtar, gecerliMi) => {
   try {
-    const veri = JSON.parse(localStorage.getItem(anahtar));
+    const veri = JSON.parse(depo.getItem(anahtar));
     return Array.isArray(veri) ? veri.filter(gecerliMi) : [];
   } catch {
     return [];

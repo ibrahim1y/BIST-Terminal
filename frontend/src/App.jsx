@@ -56,6 +56,8 @@ import GostergeSeridi from './GostergeSeridi';
 import { aktarimKimlikleriniSakla } from './aktarim';
 import BankaBaglantisi from './BankaBaglantisi';
 import { bankaKokeni } from './bankaMesaj';
+// Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
+import { depo } from './depo';
 import HisseListesi from './HisseListesi';
 import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
@@ -344,7 +346,7 @@ function App() {
   const gostergeDegistir = (kod) => setGrafikGostergeleri(onceki => (onceki.includes(kod) ? onceki.filter(k => k !== kod) : [...onceki, kod]));
   const [favoriler, setFavoriler] = useState(() => {
     try {
-      const kayit = JSON.parse(localStorage.getItem('bist_favoriler'));
+      const kayit = JSON.parse(depo.getItem('bist_favoriler'));
       return Array.isArray(kayit) ? kayit.filter(s => typeof s === 'string') : [];
     } catch {
       return [];
@@ -373,14 +375,14 @@ function App() {
   //Her hissenin en son alınan fiyatı saklanır. Sayfa yenilense de korunacak.
   const [sonFiyatlar, setSonFiyatlar] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('bist_son_fiyatlar')) || {};
+      return JSON.parse(depo.getItem('bist_son_fiyatlar')) || {};
     } catch {
       return {};
     }
   });
 
   useEffect(() => {
-    localStorage.setItem('bist_son_fiyatlar', JSON.stringify(sonFiyatlar));
+    depo.setItem('bist_son_fiyatlar', JSON.stringify(sonFiyatlar));
   }, [sonFiyatlar]);
 
   //Nakit hareketleri saklanır, bakiye bunlardan hesaplanır.
@@ -390,13 +392,13 @@ function App() {
   const nakitBakiye = bakiyeHesapla(nakitHareketleri);
 
   useEffect(() => {
-    localStorage.setItem('bist_nakit_hareketleri', JSON.stringify(nakitHareketleri));
+    depo.setItem('bist_nakit_hareketleri', JSON.stringify(nakitHareketleri));
   }, [nakitHareketleri]);
 
   // İşlenmiş bölünmeler saklanır, aynı bölünme ikinci kez uygulanmaz.
   const [uygulananBolunmeler, setUygulananBolunmeler] = useState(() => {
     try {
-      const kayit = JSON.parse(localStorage.getItem('bist_bolunmeler'));
+      const kayit = JSON.parse(depo.getItem('bist_bolunmeler'));
       return Array.isArray(kayit) ? kayit.filter(s => typeof s === 'string') : [];
     } catch {
       return [];
@@ -404,11 +406,11 @@ function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('bist_bolunmeler', JSON.stringify(uygulananBolunmeler));
+    depo.setItem('bist_bolunmeler', JSON.stringify(uygulananBolunmeler));
   }, [uygulananBolunmeler]);
 
   useEffect(() => {
-    localStorage.setItem('bist_favoriler', JSON.stringify(favoriler));
+    depo.setItem('bist_favoriler', JSON.stringify(favoriler));
   }, [favoriler]);
 
   // Esc ile ya da tarayıcının tam ekranından çıkınca grafik de normale döner.
@@ -426,12 +428,12 @@ function App() {
 
   // 2. Portföy state'i her değiştiğinde hafıza otomatik güncellenir.
   useEffect(() => {
-    localStorage.setItem('bist_portfoy', JSON.stringify(portfoy));
+    depo.setItem('bist_portfoy', JSON.stringify(portfoy));
   }, [portfoy]);
   
   // 3. İşlem geçmişi state'i her değiştiğinde hafıza otomatik güncellenir.
   useEffect(() => {
-    localStorage.setItem('bist_islem_gecmisi', JSON.stringify(islemGecmisi));
+    depo.setItem('bist_islem_gecmisi', JSON.stringify(islemGecmisi));
   }, [islemGecmisi]);
 
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
@@ -444,7 +446,8 @@ function App() {
       bist_bolunmeler: () => setUygulananBolunmeler(kayitliListeyiOku('bist_bolunmeler', s => typeof s === 'string')),
     };
     const esitle = (olay) => {
-      if (olay.storageArea !== localStorage) return;
+      // Kişisel hesap tarayıcı kaydından beslenmez.
+      if (depo.kisiselMi() || olay.storageArea !== localStorage) return;
       if (olay.key === null) Object.values(oku).forEach(yenile => yenile());
       else oku[olay.key]?.();
     };

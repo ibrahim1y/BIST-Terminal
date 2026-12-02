@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { aktarimIslendiMi, bakiyeYaniti, bankadanYatir, bankayaCek } from './aktarim';
 import { bankaKokeni, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+// Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
+import { depo } from './depo';
 import { cekilebilirTutar, gecerliNakitKaydi, gecerliPortfoyKaydi, kayitliListeyiOku, tl } from './portfoy';
 
 const NAKIT_ANAHTARI = 'bist_nakit_hareketleri';
@@ -10,7 +12,7 @@ const nakitOku = () => kayitliListeyiOku(NAKIT_ANAHTARI, gecerliNakitKaydi);
 const ozetOku = () => {
   let sonFiyatlar = {};
   try {
-    sonFiyatlar = JSON.parse(localStorage.getItem('bist_son_fiyatlar')) || {};
+    sonFiyatlar = JSON.parse(depo.getItem('bist_son_fiyatlar')) || {};
   } catch (hata) {
     console.error('Son fiyatlar okunamadı:', hata);
   }
@@ -32,19 +34,33 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
 
   // flushSync: ekrandaki liste de hemen yenilenir. Yoksa eski listeyle çalışan bir hesap (ör. bölünme düzeltmesi) araya girip
   // gelen parayı silebilirdi.
-  const uygula = (islem, aktarim) => {
+  // Kişisel hesapta "işlendi" demeden önce sunucunun kaydettiği beklenir. Kaydın sonucu bilinmiyorsa kesin yanıt
+  // verilmez (BEKLIYOR): banka parayı iade ederken kayıt sonradan sunucuya ulaşırsa para iki yerde birden olurdu.
+  const uygula = async (islem, aktarim) => {
     flushSync(() => {});
     try {
       const { hareketler, durum, neden } = islem(nakitOku(), aktarim);
       if (durum === 'ISLENDI') {
-        localStorage.setItem(NAKIT_ANAHTARI, JSON.stringify(hareketler));
+        depo.setItem(NAKIT_ANAHTARI, JSON.stringify(hareketler));
         flushSync(() => setNakitHareketleri(hareketler));
+        if (await depo.kaydet() !== 'TAMAM') return { durum: 'BEKLIYOR' };
       }
       return { durum, neden };
     } catch (hata) {
       console.error('Aktarım kaydedilemedi:', hata);
       return { durum: 'ISLENMEDI', neden: 'Aktarım kaydedilemedi.' };
     }
+  };
+
+  // Kişisel hesapta yanıt sunucudaki kayda göre verilir. Kayıt zorla yazıldığı için, "işlemedim" dendikten sonra
+  // eski bir yazmanın sunucuya ulaşıp parayı eklemesi mümkün değildir.
+  const aktarimDurumu = async (kimlik) => {
+    for (let deneme = 0; depo.kisiselMi() && deneme < 3; deneme += 1) {
+      const sonuc = await depo.kaydet(true);
+      if (sonuc === 'TAMAM') break;
+      if (sonuc === 'HATA' || deneme === 2) return 'BEKLIYOR';
+    }
+    return aktarimIslendiMi(nakitOku(), kimlik) ? 'ISLENDI' : 'ISLENMEDI';
   };
 
   const uygulaRef = useRef(uygula);
@@ -64,18 +80,25 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
 
       if (tur === 'BAKIYE_SOR') return gonder(yanitMesaji(kimlik, true, ozetOku()));
       if (tur === 'AKTARIM_SOR') {
-        const durum = onayBekleyen?.aktarim.aktarimKimligi === veri.aktarimKimligi ? 'BEKLIYOR'
-          : aktarimIslendiMi(nakitOku(), veri.aktarimKimligi) ? 'ISLENDI' : 'ISLENMEDI';
-        return gonder(yanitMesaji(kimlik, true, { durum }));
+        if (onayBekleyen?.aktarim.aktarimKimligi === veri.aktarimKimligi) return gonder(yanitMesaji(kimlik, true, { durum: 'BEKLIYOR' }));
+        aktarimDurumu(veri.aktarimKimligi).then(durum => gonder(yanitMesaji(kimlik, true, { durum })));
+        return;
       }
-      if (tur === 'PARA_GONDER') return yanitla(uygulaRef.current(bankadanYatir, veri));
+      if (tur === 'PARA_GONDER') {
+        uygulaRef.current(bankadanYatir, veri).then(yanitla);
+        return;
+      }
 
       // PARA_CEK: yapılamayacak çekim hiç sorulmaz, zaten işlenmiş olan yeniden sorulmaz.
       if (onayBekleyen && onayBekleyen.aktarim.aktarimKimligi !== veri.aktarimKimligi) {
         return yanitla({ durum: 'ISLENMEDI', neden: 'Onay bekleyen başka bir çekim var.' });
       }
       const deneme = bankayaCek(nakitOku(), veri);
-      if (deneme.durum === 'ISLENMEDI' || aktarimIslendiMi(nakitOku(), veri.aktarimKimligi)) return yanitla(deneme);
+      if (deneme.durum === 'ISLENMEDI') return yanitla(deneme);
+      if (aktarimIslendiMi(nakitOku(), veri.aktarimKimligi)) {
+        aktarimDurumu(veri.aktarimKimligi).then(durum => yanitla({ durum }));
+        return;
+      }
       cekimiAyarla({ aktarim: veri, yanitla });
       window.focus();
     };
@@ -89,10 +112,10 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
 
   if (!cekim) return null;
 
-  const sonuclandir = (onaylandi) => {
+  const sonuclandir = async (onaylandi) => {
     const { aktarim, yanitla } = cekim;
     cekimiAyarla(null);
-    yanitla(onaylandi ? uygula(bankayaCek, aktarim) : { durum: 'ISLENMEDI', neden: 'Çekim onaylanmadı.' });
+    yanitla(onaylandi ? await uygula(bankayaCek, aktarim) : { durum: 'ISLENMEDI', neden: 'Çekim onaylanmadı.' });
   };
 
   return (

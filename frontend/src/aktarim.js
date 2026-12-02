@@ -1,6 +1,8 @@
 // Banka ile para aktarımları. Her aktarımın bankanın verdiği tek kullanımlık bir kimliği vardır; aynı kimlik ikinci kez
 // gelirse nakit ikinci kez değişmez. İşlenen kimlikler nakit hareketlerinin içinde durur. Portföy sıfırlanınca hareketler silindiği
 // için kimlikler ayrıca saklanır; yoksa banka "bu aktarımı işledin mi?" diye sorduğunda yanlış yanıt verilirdi.
+// Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
+import { depo } from './depo';
 import { bakiyeHesapla, cekilebilirTutar, kayitliListeyiOku, paraCek, paraYatir, sonFiyatBul } from './portfoy';
 
 const ISLENENLER_ANAHTARI = 'bist_islenen_aktarimlar';
@@ -11,7 +13,7 @@ export const islenenAktarimlariOku = () => kayitliListeyiOku(ISLENENLER_ANAHTARI
 export const aktarimKimlikleriniSakla = (hareketler) => {
   const kimlikler = new Set(islenenAktarimlariOku());
   hareketler.forEach(h => { if (typeof h.aktarimKimligi === 'string') kimlikler.add(h.aktarimKimligi); });
-  localStorage.setItem(ISLENENLER_ANAHTARI, JSON.stringify([...kimlikler]));
+  depo.setItem(ISLENENLER_ANAHTARI, JSON.stringify([...kimlikler]));
 };
 
 export const aktarimIslendiMi = (hareketler, kimlik, islenenler = islenenAktarimlariOku()) =>
