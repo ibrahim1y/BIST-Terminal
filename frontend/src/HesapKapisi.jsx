@@ -32,7 +32,11 @@ export default function HesapKapisi() {
 
       setMesaj('Hesap yükleniyor...');
       // Önceki müşterinin bekleyen kaydı yeni hesap açılmadan tamamlanır.
-      await acikRef.current?.deposu.kaydet();
+      // Ekranı da hemen kapanır; yeni hesap açılamazsa başkasının portföyü görünür ve kullanılabilir kalmamalı.
+      const onceki = acikRef.current;
+      acikRef.current = null;
+      setHesap(null);
+      await onceki?.deposu.kaydet();
       const deposu = sunucuDeposu(yatirimAnahtari);
       try {
         await deposu.yukle();

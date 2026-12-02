@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { aktarimIslendiMi, bakiyeYaniti, bankadanYatir, bankayaCek } from './aktarim';
+import { aktarimIslendiMi, aktarimiKapat, bakiyeYaniti, bankadanYatir, bankayaCek } from './aktarim';
 import { bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
 // Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
 import { depo } from './depo';
@@ -54,8 +54,11 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
 
   // Kişisel hesapta yanıt sunucudaki kayda göre verilir. Kayıt zorla yazıldığı için, "işlemedim" dendikten sonra
   // eski bir yazmanın sunucuya ulaşıp parayı eklemesi mümkün değildir.
-  const aktarimDurumu = async (kimlik) => {
+  // kapat verilirse işlenmemiş aktarım aynı kayıtla kapatılır.
+  const aktarimDurumu = async (kimlik, kapat = false) => {
+    if (kapat && !depo.kisiselMi()) aktarimiKapat(nakitOku(), kimlik);
     for (let deneme = 0; depo.kisiselMi() && deneme < 3; deneme += 1) {
+      if (kapat) aktarimiKapat(nakitOku(), kimlik);
       const sonuc = await depo.kaydet(true);
       if (sonuc === 'TAMAM') break;
       if (sonuc === 'HATA' || deneme === 2) return 'BEKLIYOR';
@@ -84,7 +87,7 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
       if (tur === 'BAKIYE_SOR') return gonder(yanitMesaji(kimlik, true, ozetOku()));
       if (tur === 'AKTARIM_SOR') {
         if (onayBekleyen?.aktarim.aktarimKimligi === veri.aktarimKimligi) return gonder(yanitMesaji(kimlik, true, { durum: 'BEKLIYOR' }));
-        aktarimDurumu(veri.aktarimKimligi).then(durum => gonder(yanitMesaji(kimlik, true, { durum })));
+        aktarimDurumu(veri.aktarimKimligi, veri.kapat === true).then(durum => gonder(yanitMesaji(kimlik, true, { durum })));
         return;
       }
       if (tur === 'PARA_GONDER') {

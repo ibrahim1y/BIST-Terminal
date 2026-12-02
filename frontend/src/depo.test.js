@@ -5,8 +5,10 @@ import { depo, depoSec, sunucuDeposu } from './depo';
 const NAKIT = 'bist_nakit_hareketleri';
 let sunucu, ag;
 
-const getir = async (yol, { method, body }) => {
+const getir = async (yol, { method, body, keepalive }) => {
   ag.istekler.push(method);
+  ag.keepalive = keepalive;
+  if (ag.bekle) await ag.bekle;
   if (ag.kopuk) throw new Error('ağ');
   let yanit;
   if (method === 'GET') yanit = { status: 200, govde: { ...sunucu } };
@@ -164,6 +166,50 @@ describe('sunucuDeposu', () => {
     ag.kopuk = false;
     await b.esitle();
     expect(oku(b)).toEqual([2, 1]);
+  });
+
+  // Yazma sürerken eklenen aktarım, o yazma çakışınca silinir; "kaydedildi" denmemeli.
+  it('çakışmayla silinen değişiklik için kaydedildi demez', async () => {
+    const [a, b] = [await ac(), await ac()];
+    yaz(a, 1);
+    await a.kaydet();
+    let birak;
+    ag.bekle = new Promise(c => { birak = c; });
+    b.setItem('bist_favoriler', '["THYAO"]');
+    const ilk = b.kaydet();
+    await Promise.resolve();
+    yaz(b, 2);
+    const aktarim = b.kaydet();
+    birak();
+    ag.bekle = null;
+    expect([await ilk, await aktarim]).toEqual(['CAKISMA', 'CAKISMA']);
+    expect([sunucuda(), oku(b)]).toEqual([[1], [1]]);
+  });
+
+  // Yanıtı kaybolan yazmadan sonra ikinci yazma da kopsa ilk yazmanın bizim olduğu unutulmaz.
+  it('art arda kopan yazmalardan sonra son değişiklik kaybolmaz', async () => {
+    const d = await ac();
+    ag.yanitKayip = true;
+    yaz(d, 1);
+    await d.kaydet();
+    ag.yanitKayip = false;
+    ag.kopuk = true;
+    yaz(d, 2, 1);
+    await d.kaydet();
+    ag.kopuk = false;
+    expect(await d.kaydet()).toBe('TAMAM');
+    expect([sunucuda(), d.anlik().nesil]).toEqual([[2, 1], 0]);
+  });
+
+  // Tarayıcının keepalive sınırı karakter değil bayttır.
+  it('baytı sınırı aşan kayıt keepalive ile gönderilmez', async () => {
+    const d = await ac();
+    d.setItem('bist_favoriler', JSON.stringify(['ş'.repeat(40_000)]));
+    await d.kaydet();
+    expect(ag.keepalive).toBe(false);
+    d.setItem('bist_favoriler', '["THYAO"]');
+    await d.kaydet();
+    expect(ag.keepalive).toBe(true);
   });
 
   it('hesap yüklenemezse hata verir ve boş kayıt göndermez', async () => {

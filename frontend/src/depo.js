@@ -37,8 +37,8 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
   let surum = 0;
   let degisti = false;
   let zamanlayici = null;
-  // Yanıtı alınamamış son yazma: sunucuya ulaşmış olabilir.
-  let belirsiz = null;
+  // Yanıtı alınamamış yazmalar. Herhangi biri sunucuya ulaşmış olabilir, o yüzden hepsi hatırlanır.
+  const belirsizler = new Set();
   let sira = Promise.resolve();
   let anlik = { durum: 'HAZIR', nesil: 0, kayipVar: false };
 
@@ -59,7 +59,8 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
       headers: { 'X-Yatirim-Anahtari': anahtar, ...(metin && { 'Content-Type': 'application/json' }) },
       body: metin,
       cache: 'no-store',
-      keepalive: Boolean(metin) && metin.length < KAPANIRKEN_SINIR,
+      // Sınır bayttır; Türkçe harfler birden fazla bayt tutar.
+      keepalive: Boolean(metin) && new TextEncoder().encode(metin).length < KAPANIRKEN_SINIR,
       signal: AbortSignal.timeout(sure),
     });
     if (!yanit.ok && yanit.status !== 409) {
@@ -73,7 +74,7 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
   const benimse = (yanit, kayipVar) => {
     surum = yanit.surum;
     degisti = false;
-    belirsiz = null;
+    belirsizler.clear();
     doldur(yanit.veri);
     bildir({ durum: 'HAZIR', nesil: anlik.nesil + 1, kayipVar });
   };
@@ -96,15 +97,13 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
     degisti = false;
     const veri = goruntu();
     const metin = JSON.stringify(veri);
-    const onceki = belirsiz;
-    belirsiz = metin;
+    belirsizler.add(metin);
     bildir({ durum: 'KAYDEDILIYOR' });
     let yanit;
     try {
       yanit = await istek('PUT', { surum, veri });
     } catch (hata) {
       console.error('Hesap kaydedilemedi:', hata);
-      // Önceki belirsiz yazma da sunucuya ulaşmış olabilir; yalnızca en son gönderilen hatırlanır.
       degisti = true;
       bildir({ durum: 'KAYDEDILEMEDI' });
       zamanla(tekrar);
@@ -113,7 +112,7 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
     if (yanit.durum === 409) {
       const sunucudaki = JSON.stringify(yanit.veri);
       // Sunucudaki kayıt bizim yazdığımızsa çakışma yoktur, yalnızca önceki yanıt yolda kaybolmuştur.
-      if (sunucudaki !== metin && sunucudaki === onceki) {
+      if (sunucudaki !== metin && belirsizler.has(sunucudaki)) {
         surum = yanit.surum;
         degisti = true;
         return yaz(zorla);
@@ -124,7 +123,7 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
       }
     }
     surum = yanit.surum;
-    belirsiz = null;
+    belirsizler.clear();
     bildir({ durum: degisti ? 'KAYDEDILIYOR' : 'HAZIR' });
     if (degisti) zamanla(gecikme);
     return 'TAMAM';
@@ -145,10 +144,14 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
       doldur(yanit.veri);
     }),
     // zorla: değişiklik yoksa da yazar. Sürüm arttığı için daha önce yola çıkmış eski bir yazma artık geçersiz kalır.
-    kaydet: (zorla = false) => siraya(() => yaz(zorla)),
+    // Sırada beklerken hesap yeniden yüklendiyse buradaki değişiklik silinmiştir; "kaydedildi" denmez.
+    kaydet: (zorla = false) => {
+      const { nesil } = anlik;
+      return siraya(() => (!zorla && anlik.nesil !== nesil ? 'CAKISMA' : yaz(zorla)));
+    },
     // Pencereye dönülünce başka yerde yapılan değişiklikler alınır. Burada kaydedilmemiş değişiklik varsa dokunulmaz.
     esitle: () => siraya(async () => {
-      if (degisti || belirsiz !== null) return;
+      if (degisti || belirsizler.size > 0) return;
       const yanit = await istek('GET');
       if (!degisti && yanit.surum !== surum) benimse(yanit, false);
     }).catch(hata => console.error('Hesap eşitlenemedi:', hata)),

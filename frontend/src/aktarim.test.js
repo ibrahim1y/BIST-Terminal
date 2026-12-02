@@ -1,6 +1,6 @@
 // Banka aktarımlarının testleri.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { aktarimIslendiMi, aktarimKimlikleriniSakla, bakiyeYaniti, bankadanYatir, bankayaCek, islenenAktarimlariOku } from './aktarim';
+import { aktarimIslendiMi, aktarimiKapat, aktarimKimlikleriniSakla, bakiyeYaniti, bankadanYatir, bankayaCek, islenenAktarimlariOku } from './aktarim';
 import { bakiyeHesapla, cekilebilirTutar, nakitHareketi, paraCek } from './portfoy';
 
 const SALI = new Date('2026-12-01T10:00:00Z');
@@ -32,6 +32,33 @@ describe('bankadanYatir', () => {
   it('aynı anda gelen iki aktarımın kayıt kimlikleri çakışmaz', () => {
     const { hareketler } = bankadanYatir(bankadanYatir([], aktarim('a', 1), SALI).hareketler, aktarim('b', 2), SALI);
     expect(new Set(hareketler.map(h => h.id)).size).toBe(2);
+  });
+});
+
+// Bankanın iade veya iptal ettiği aktarım, geciken mesajla sonradan işlenmez.
+describe('aktarimiKapat', () => {
+  it('kapatılan aktarım iki yönde de işlenmez, işlenmiş sayılmaz', () => {
+    const nakit = bankadanYatir([], aktarim('y', 1000), SALI).hareketler;
+    aktarimiKapat(nakit, 'k');
+    expect(bankadanYatir(nakit, aktarim('k', 5), SALI)).toMatchObject({ hareketler: nakit, durum: 'ISLENMEDI' });
+    expect(bankayaCek(nakit, aktarim('k', 5), SALI)).toMatchObject({ hareketler: nakit, durum: 'ISLENMEDI' });
+    expect(aktarimIslendiMi(nakit, 'k')).toBe(false);
+    expect(bankadanYatir(nakit, aktarim('baska', 5), SALI).durum).toBe('ISLENDI');
+  });
+
+  it('işlenmiş aktarım kapatılamaz', () => {
+    const nakit = bankadanYatir([], aktarim('y', 1000), SALI).hareketler;
+    aktarimiKapat(nakit, 'y');
+    expect(bankadanYatir(nakit, aktarim('y', 1000), SALI).durum).toBe('ISLENDI');
+    expect(islenenAktarimlariOku()).toEqual([]);
+  });
+
+  it('iki kez kapatmak tek kayıt bırakır, sıfırlama kaydı silmez', () => {
+    aktarimiKapat([], 'k');
+    aktarimiKapat([], 'k');
+    aktarimKimlikleriniSakla([]);
+    expect(islenenAktarimlariOku()).toHaveLength(1);
+    expect(bankadanYatir([], aktarim('k', 5), SALI).durum).toBe('ISLENMEDI');
   });
 });
 
