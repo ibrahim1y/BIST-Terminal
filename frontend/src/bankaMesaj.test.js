@@ -1,6 +1,6 @@
 // Banka mesajlarının denetimi.
 import { describe, expect, it } from 'vitest';
-import { bankaKokeni, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+import { bankaKokeni, bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
 
 const KOKEN = 'https://banka.ornek.test';
 const acan = {};
@@ -16,22 +16,32 @@ describe('bankaKokeni', () => {
   });
 });
 
+// Birden fazla banka adresi.
+describe('bankaKokenleri', () => {
+  it('geçersiz adresleri atar, ilk adres bankanın sitesidir', () => {
+    const adresler = `${KOKEN}/yol  javascript:alert(1) bozuk\nhttp://127.0.0.1:47615`;
+    expect(bankaKokenleri(adresler)).toEqual([KOKEN, 'http://127.0.0.1:47615']);
+    expect(bankaKokeni(adresler)).toBe(KOKEN);
+    expect(bankaKokenleri('')).toEqual([]);
+  });
+});
+
 describe('istekGecerliMi', () => {
   it('bankadan ve pencereyi açandan gelen isteği kabul eder', () => {
-    for (const tur of ['BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR']) {
-      expect(istekGecerliMi(olay({}, { tur }), KOKEN, acan)).toBe(true);
+    for (const tur of ['HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR']) {
+      expect(istekGecerliMi(olay({}, { tur }), [KOKEN], acan)).toBe(true);
     }
   });
 
   it('başka adresten, başka pencereden veya bozuk gelen mesajı reddeder', () => {
-    expect(istekGecerliMi(olay({ origin: 'https://kotu.test' }), KOKEN, acan)).toBe(false);
-    expect(istekGecerliMi(olay({ source: {} }), KOKEN, acan)).toBe(false);
-    expect(istekGecerliMi(olay(), null, acan)).toBe(false);
-    expect(istekGecerliMi(olay({ source: null }), KOKEN, null)).toBe(false);
+    expect(istekGecerliMi(olay({ origin: 'https://kotu.test' }), [KOKEN], acan)).toBe(false);
+    expect(istekGecerliMi(olay({ source: {} }), [KOKEN], acan)).toBe(false);
+    expect(istekGecerliMi(olay(), [], acan)).toBe(false);
+    expect(istekGecerliMi(olay({ source: null }), [KOKEN], null)).toBe(false);
     for (const veri of [{ kaynak: 'yatirim-platformu' }, { surum: 2 }, { tur: 'YANIT' }, { kimlik: 5 }, { veri: null }]) {
-      expect(istekGecerliMi(olay({}, veri), KOKEN, acan)).toBe(false);
+      expect(istekGecerliMi(olay({}, veri), [KOKEN], acan)).toBe(false);
     }
-    for (const data of [null, 'metin', 5]) expect(istekGecerliMi(olay({ data }), KOKEN, acan)).toBe(false);
+    for (const data of [null, 'metin', 5]) expect(istekGecerliMi(olay({ data }), [KOKEN], acan)).toBe(false);
   });
 });
 

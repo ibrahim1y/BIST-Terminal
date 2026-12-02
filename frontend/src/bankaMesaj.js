@@ -4,20 +4,25 @@
 export const PROTOKOL_SURUMU = 1;
 export const BANKA_KAYNAGI = 'banka-simulasyonu';
 export const PLATFORM_KAYNAGI = 'yatirim-platformu';
-const ISTEKLER = ['BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR'];
+// HESAP_AC, gömülü açılan terminale hangi kişisel hesabın açılacağını bildirir.
+const ISTEKLER = ['HESAP_AC', 'BAKIYE_SOR', 'PARA_GONDER', 'PARA_CEK', 'AKTARIM_SOR'];
 
-export const bankaKokeni = (adres = import.meta.env?.VITE_BANKA_ADRESI) => {
-  if (!adres) return null;
+// Birden fazla adres boşlukla ayrılarak verilebilir (ör. bankanın sitesi ve masaüstü uygulaması).
+export const bankaKokenleri = (adresler = import.meta.env?.VITE_BANKA_ADRESI) => (adresler ?? '').split(/\s+/).flatMap((adres) => {
   try {
     const url = new URL(adres);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+    return url.protocol === 'https:' || url.protocol === 'http:' ? [url.origin] : [];
   } catch {
-    return null;
+    return [];
   }
-};
+});
 
-export const istekGecerliMi = (olay, koken, acanPencere) => {
-  if (!koken || !acanPencere || olay?.origin !== koken || olay.source !== acanPencere) return false;
+// İlk adres bankanın sitesidir; "Bankayı aç" düğmesi ve yeni pencerede açılan terminal bunu kullanır.
+export const bankaKokeni = (adresler) => bankaKokenleri(adresler)[0] ?? null;
+
+// İzin verilen adreslerin listesi alınır.
+export const istekGecerliMi = (olay, kokenler, bankaPenceresi) => {
+  if (!bankaPenceresi || !kokenler.includes(olay?.origin) || olay.source !== bankaPenceresi) return false;
   const m = olay.data;
   return m !== null && typeof m === 'object' && m.kaynak === BANKA_KAYNAGI && m.surum === PROTOKOL_SURUMU
     && ISTEKLER.includes(m.tur) && typeof m.kimlik === 'string' && m.veri !== null && typeof m.veri === 'object';

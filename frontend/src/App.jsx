@@ -58,6 +58,8 @@ import BankaBaglantisi from './BankaBaglantisi';
 import { bankaKokeni } from './bankaMesaj';
 // Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
 import { depo } from './depo';
+// Gömülü sayfada alert ve confirm çalışmadığı için uygulama içi pencereler kullanılır.
+import { bildir, onayla } from './bildirim';
 import HisseListesi from './HisseListesi';
 import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
@@ -312,7 +314,8 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
   );
 };
 
-function App() {
+// hesapAdi yalnızca bankanın içinde, kişisel hesapla açıldığında verilir.
+function App({ hesapAdi = null }) {
   // Uygulama portföy sekmesiyle açılır.
   const [aktifSekme, setAktifSekme] = useState('portfoy'); 
   const [hisseler, setHisseler] = useState([]);
@@ -534,7 +537,7 @@ function App() {
         setNakitHareketleri(sonuc.nakit);
         setUygulananBolunmeler(sonuc.uygulananlar);
         if (sonuc.islenenler.length > 0) {
-          alert(sonuc.islenenler.map(({ sembol, tarih, oran, kusurat }) =>
+          bildir(sonuc.islenenler.map(({ sembol, tarih, oran, kusurat }) =>
             `${sembol}: ${tarih} tarihli bölünme işlendi, 1 lot ${oran.toLocaleString('tr-TR')} lot oldu.`
             + (kusurat > 0 ? ` ${kusurat.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} lot küsurat nakde çevrildi.` : '')).join('\n'));
         }
@@ -687,24 +690,28 @@ function App() {
       if (!demo) throw new Error('Demo için fiyat verisi alınamadı');
       // Yükleme sürerken bankadan para geldiyse demo onu silmesin.
       if (kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi).length > 0) {
-        return alert('Yükleme sırasında hesabınıza para geldi. Demo portföy, para silinmesin diye yüklenmedi.');
+        return bildir('Yükleme sırasında hesabınıza para geldi. Demo portföy, para silinmesin diye yüklenmedi.');
       }
       setPortfoy(demo.portfoy);
       setIslemGecmisi(demo.islemler);
       setNakitHareketleri(demo.nakit);
     } catch (error) {
       console.error('Demo portföy yüklenemedi:', error);
-      alert('Demo portföy için fiyat verisi alınamadı, biraz sonra tekrar deneyin.');
+      bildir('Demo portföy için fiyat verisi alınamadı, biraz sonra tekrar deneyin.');
     } finally {
       setDemoYukleniyor(false);
     }
   };
 
   // Portföy, işlem geçmişi ve nakit hareketleri silinir. Demoyu deneyen biri baştan başlayabilir.
-  const portfoyuSifirla = () => {
+  const portfoyuSifirla = async () => {
     // Nakit varsa bankadan gelen paranın da silineceği söylenir.
     const nakitUyarisi = nakitBakiye > 0 ? ` ${tl(nakitBakiye)} nakdiniz de silinir ve bankaya geri dönmez; önce bankaya çekebilirsiniz.` : '';
-    if (!confirm(`Portföy, işlem geçmişi ve nakit hareketleri silinecek.${nakitUyarisi} Emin misiniz?`)) return;
+    if (!await onayla(`Portföy, işlem geçmişi ve nakit hareketleri silinecek.${nakitUyarisi} Emin misiniz?`)) return;
+    // Onay beklenirken bankayla aktarım olduysa silinmez; kullanıcı yeni bakiyeyi görerek karar verir.
+    if (kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi).length !== nakitHareketleri.length) {
+      return bildir('Bu sırada hesabınızda para hareketi oldu. Portföy sıfırlanmadı.');
+    }
     aktarimKimlikleriniSakla(nakitHareketleri);
     setPortfoy([]);
     setIslemGecmisi([]);
@@ -716,7 +723,7 @@ function App() {
   const islemOnayla = () => {
     //Küsuratlı lotlar artık yuvarlanmayacak, doğrudan reddedilecek. 
     const miktar = lotMiktariniCoz(lotMiktari);
-    if (miktar === null) return alert('Lot miktarı pozitif bir tam sayı olmalıdır.');
+    if (miktar === null) return bildir('Lot miktarı pozitif bir tam sayı olmalıdır.');
 
 
     // Kayıt objesi 
@@ -728,7 +735,7 @@ function App() {
     if (islemTipi === 'AL') {
       //Bakiye yetmiyorsa alım reddedilir, yetiyorsa tutar bakiyeden düşülür.
       if (!yeterliBakiyeVarMi(nakitBakiye, yeniIslemKaydi.tutar)) {
-        return alert(`Yetersiz bakiye. Gereken: ${yeniIslemKaydi.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺, mevcut: ${nakitBakiye.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺`);
+        return bildir(`Yetersiz bakiye. Gereken: ${yeniIslemKaydi.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺, mevcut: ${nakitBakiye.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺`);
       }
       setNakitHareketleri([nakitHareketi('ALIM', -yeniIslemKaydi.tutar, seciliHisse.sembol), ...nakitHareketleri]);
 
@@ -737,13 +744,13 @@ function App() {
 
       //Alım işlemlerini geçmişe kaydet
       setIslemGecmisi([yeniIslemKaydi, ...islemGecmisi])
-      alert(`${miktar} lot ${seciliHisse.sembol} başarıyla alındı!`);
+      bildir(`${miktar} lot ${seciliHisse.sembol} başarıyla alındı!`);
     } 
     else if (islemTipi === 'SAT') {
       //Satım hesabı satimUygula fonksiyonuna taşındı.
       const yeniPortfoy = satimUygula(portfoy, seciliHisse.sembol, miktar);
       if (yeniPortfoy === null) {
-        return alert('Portföyünüzde yeterli lot bulunmuyor!');
+        return bildir('Portföyünüzde yeterli lot bulunmuyor!');
       }
       setPortfoy(yeniPortfoy);
       //Satış tutarı bakiyeye eklenir.
@@ -753,7 +760,7 @@ function App() {
       //Satış kaydına gerçekleşen kâr/zarar ekleniyor.
       const satilanHisse = portfoy.find(p => p.sembol === seciliHisse.sembol);
       setIslemGecmisi([{ ...yeniIslemKaydi, karZarar: gerceklesenKarZarar(satilanHisse, seciliFiyat, miktar) }, ...islemGecmisi])
-      alert(`${miktar} lot ${seciliHisse.sembol} başarıyla satıldı!`);
+      bildir(`${miktar} lot ${seciliHisse.sembol} başarıyla satıldı!`);
     }
     islemFormunuTemizle();
   };
@@ -813,6 +820,8 @@ function App() {
           <button onClick={() => setAktifSekme('piyasa')} className={sekmeStili('piyasa')}>Piyasa</button>
           <button onClick={() => setAktifSekme('gecmis')} className={sekmeStili('gecmis')}>İşlem Geçmişi</button>
         </div>
+        {/* Açık olan kişisel hesabın sahibi. */}
+        {hesapAdi && <p className="text-xs text-slate-400">Yatırım hesabı: <span className="text-white font-medium">{hesapAdi}</span></p>}
         <div className="ml-auto flex items-center gap-3 relative">
           <div className="text-right">
             <p className="text-slate-400 text-xs">Nakit Bakiye</p>
@@ -829,7 +838,10 @@ function App() {
             <div className="acilir-gecis absolute right-0 top-full mt-3 w-72 bg-black border border-white rounded-xl p-4 space-y-2">
               {/* Yatırım hesabına para yalnızca bankadan gelir. Aktarım banka uygulamasından başlatılır. */}
               <p className="text-sm text-slate-300">Çekilebilir: <span className="font-medium text-white">{tl(cekilebilirTutar(nakitHareketleri))}</span></p>
-              {bankaKokeni() ? (
+              {/* Bankanın içindeyken yeni pencere açılmaz. */}
+              {hesapAdi !== null ? (
+                <p className="text-xs text-slate-400">Para yatırmak veya çekmek için bu sayfanın üstündeki aktarım alanını kullanın.</p>
+              ) : bankaKokeni() ? (
                 <>
                   <p className="text-xs text-slate-400">Para yatırmak veya çekmek için Banka Simülasyonu'nda Hesabım sayfasındaki Yatırım hesabı bölümünü kullanın.</p>
                   <button
@@ -1044,18 +1056,20 @@ function App() {
                 <div className="min-w-0 flex-1 basis-80">
                   <h2 className="text-lg font-bold text-white">Borsa Terminal'e hoş geldiniz</h2>
                   <p className="text-sm text-slate-300 mt-1">
-                    Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Hızlıca görmek için son 3 ayın gerçek fiyatlarıyla kurulmuş
-                    örnek portföyü yükleyin ya da bankadan para yatırıp kendi portföyünüzü oluşturun.
+                    {/* Kişisel hesapta örnek portföy önerilmez. */}
+                    {hesapAdi !== null ? 'Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Bankadan para yatırıp kendi portföyünüzü oluşturun.'
+                      : 'Borsa İstanbul hisseleriyle sanal alım-satım simülasyonu. Hızlıca görmek için son 3 ayın gerçek fiyatlarıyla kurulmuş örnek portföyü yükleyin ya da bankadan para yatırıp kendi portföyünüzü oluşturun.'}
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  <button
+                  {/* Kişisel hesaba örnek para girmez; yoksa bankaya gerçek bakiyeymiş gibi çekilebilirdi. */}
+                  {hesapAdi === null && <button
                     onClick={demoYukle}
                     disabled={demoYukleniyor}
                     className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap"
                   >
                     {demoYukleniyor ? 'Yükleniyor...' : 'Demo portföyü yükle'}
-                  </button>
+                  </button>}
                   <button
                     onClick={() => setAktifSekme('piyasa')}
                     className="border border-white hover:bg-white/10 text-white px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap"

@@ -41,6 +41,18 @@ async def koruma_katmani(request: Request, call_next):
     return await call_next(request)
 
 
+# Siteyi yalnızca banka gömebilir. Başka bir sayfa terminali çerçeve içinde gösterip tıklamaları yönlendiremez.
+# Adresler arayüzün derlendiği ayarla aynıdır ve boşlukla ayrılır.
+CERCEVE_KURALI = " ".join(["frame-ancestors 'self'", *os.environ.get("VITE_BANKA_ADRESI", "").split()])
+
+
+@app.middleware("http")
+async def cerceve_katmani(request: Request, call_next):
+    yanit = await call_next(request)
+    yanit.headers["Content-Security-Policy"] = CERCEVE_KURALI
+    return yanit
+
+
 # Barındırma servisi sunucunun ayakta olduğunu bu adresle kontrol eder. İnternete çıkmaz.
 @app.get("/api/saglik")
 def get_saglik():

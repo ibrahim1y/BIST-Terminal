@@ -62,7 +62,11 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
       keepalive: Boolean(metin) && metin.length < KAPANIRKEN_SINIR,
       signal: AbortSignal.timeout(sure),
     });
-    if (!yanit.ok && yanit.status !== 409) throw new Error(`HTTP ${yanit.status}`);
+    if (!yanit.ok && yanit.status !== 409) {
+      // Sunucunun açıklaması varsa kullanıcıya o gösterilir.
+      const detay = (await yanit.json().catch(() => null))?.detail;
+      throw new Error(typeof detay === 'string' ? detay : `HTTP ${yanit.status}`);
+    }
     return { durum: yanit.status, ...(await yanit.json()) };
   };
 

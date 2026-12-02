@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { aktarimIslendiMi, bakiyeYaniti, bankadanYatir, bankayaCek } from './aktarim';
-import { bankaKokeni, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+import { bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
 // Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
 import { depo } from './depo';
 import { cekilebilirTutar, gecerliNakitKaydi, gecerliPortfoyKaydi, kayitliListeyiOku, tl } from './portfoy';
@@ -67,13 +67,16 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
   useEffect(() => { uygulaRef.current = uygula; });
 
   useEffect(() => {
-    const koken = bankaKokeni();
-    const acan = window.opener;
-    if (!koken || !acan) return;
-    const gonder = (mesaj) => acan.postMessage(mesaj, koken);
+    // Gömülü açıldıysa banka üst penceredir, yeni pencerede açıldıysa açan penceredir. Yanıt, isteğin geldiği adrese
+    // gider.
+    const kokenler = bankaKokenleri();
+    const gomulu = window.parent !== window;
+    const acan = gomulu ? window.parent : window.opener;
+    if (kokenler.length === 0 || !acan) return;
 
     const dinle = (olay) => {
-      if (!istekGecerliMi(olay, koken, acan)) return;
+      if (!istekGecerliMi(olay, kokenler, acan)) return;
+      const gonder = (mesaj) => acan.postMessage(mesaj, olay.origin);
       const { tur, kimlik, veri } = olay.data;
       const yanitla = ({ durum, neden }) => gonder(yanitMesaji(kimlik, durum === 'ISLENDI', { durum }, neden));
       const onayBekleyen = cekimRef.current;
@@ -89,6 +92,8 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
         return;
       }
 
+      // Hesabı açma isteğiyle HesapKapisi ilgilenir.
+      if (tur !== 'PARA_CEK') return;
       // PARA_CEK: yapılamayacak çekim hiç sorulmaz, zaten işlenmiş olan yeniden sorulmaz.
       if (onayBekleyen && onayBekleyen.aktarim.aktarimKimligi !== veri.aktarimKimligi) {
         return yanitla({ durum: 'ISLENMEDI', neden: 'Onay bekleyen başka bir çekim var.' });
@@ -104,7 +109,8 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
     };
 
     window.addEventListener('message', dinle);
-    gonder(hazirMesaji());
+    // Gömülüyken hazır bilgisini HesapKapisi verir.
+    if (!gomulu) acan.postMessage(hazirMesaji(), kokenler[0]);
     return () => window.removeEventListener('message', dinle);
   }, []);
 
