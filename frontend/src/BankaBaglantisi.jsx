@@ -20,7 +20,8 @@ const ozetOku = () => {
 };
 
 // Banka penceresinden gelen istekleri yanıtlar, çekimi kullanıcıya onaylatır.
-// Para hareketi önce localStorage'a yazılır, sonra yanıt gönderilir: banka "işlendi" yanıtı aldıysa kayıt kalıcıdır.
+// Para hareketi önce kayıt deposuna yazılır (kişisel hesapta sunucuya da kaydedilir), sonra yanıt gönderilir: banka "işlendi"
+// yanıtı aldıysa kayıt kalıcıdır.
 export default function BankaBaglantisi({ setNakitHareketleri }) {
   // Onay bekleyen çekim: { aktarim, yanitla }
   const [cekim, setCekim] = useState(null);

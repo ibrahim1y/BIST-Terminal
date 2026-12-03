@@ -45,7 +45,7 @@ body { background: var(--color-zemin); font-family: var(--font-sans); }
 h1, h2, h3, h4 { font-family: var(--font-baslik); }
 
 /* Sayfa, açılır kutu ve grafik geçişleri. Hareket azaltma ayarı açıksa animasyon çalışmaz. */
-/* Sayfa açılırken ekranı kaplayan siyah perde, sol üst köşeden sağ alt köşeye doğru yumuşak kenarlı
+/* Sayfa açılırken ekranı kaplayan, zemin renginde perde, sol üst köşeden sağ alt köşeye doğru yumuşak kenarlı
    bir çapraz şeritle çekilir. Perde ekrana sabit olduğu için çapraz açılış sayfanın uzunluğundan etkilenmez. */
 @keyframes perdeGecisi {
   from { -webkit-mask-position: 100% 100%; mask-position: 100% 100%; visibility: visible; }

@@ -34,7 +34,6 @@ import {
   gecerliNakitKaydi,
   gecerliPortfoyKaydi,
   gerceklesenKarZarar,
-  // Grafiklerin parlak yeşil ve kırmızısı tek yerden gelir.
   grafikSembolleri,
   islemKaydi,
   kaydiOlmayanHisseler,
@@ -368,7 +367,7 @@ function App({ hesapAdi = null }) {
   // Özet şeridindeki dönem kâr/zararının verisi.
   const [donemKariVerisi, setDonemKariVerisi] = useState(null);
 
-  // 1. Portföy başlatılırken önce localStorage kontrol edilir.
+  // 1. Portföy başlatılırken önce kayıt deposu (tarayıcı veya kişisel hesap) kontrol edilir.
   // Eğer kayıtlı veri varsa JSON.parse ile okunur.
   //Portföy kaydı güvenli şekilde okunacak.
   const [portfoy, setPortfoy] = useState(() => kayitliListeyiOku('bist_portfoy', gecerliPortfoyKaydi));
@@ -806,7 +805,7 @@ function App({ hesapAdi = null }) {
   const sekmeStili = (sekme) => `min-h-10 px-3 sm:px-5 rounded-full text-sm whitespace-nowrap transition ${aktifSekme === sekme ? 'bg-yuzey text-murekkep font-semibold' : 'text-murekkep-2 font-medium hover:bg-dolgu-koyu'}`;
 
   // Site şablonları ve arayüzü oluşturuldu.
-  // Tema: siyah arka plan ve beyaz çerçeveler. Tablo satır ayraçları kalabalık olmasın diye soluk beyazdır.
+  // Tema: açık ve koyu temada görev adlı renkler kullanılır (bkz. index.css). Kartlar çerçevesizdir, tablo satır ayraçları kalabalık olmasın diye soluktur.
   return (
     <div className="min-h-screen bg-zemin text-murekkep font-sans relative">
       {/* Banka penceresinden gelen istekler ve çekim onayı. */}
