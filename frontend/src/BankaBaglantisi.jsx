@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { aktarimIslendiMi, aktarimiKapat, bakiyeYaniti, bankadanYatir, bankayaCek } from './aktarim';
-import { bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+import { bankaKokenleri, bankaYanitiMi, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+// Bankaya tek yönlü mesaj gönderebilmek için modül düzeyinde köprü içe aktarılır.
+import { bankaBagla, bankaBaglantisiKes, bankadanYanit } from './bankaKoprusu';
 // Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
 import { depo } from './depo';
 import { cekilebilirTutar, gecerliNakitKaydi, gecerliPortfoyKaydi, kayitliListeyiOku, tl } from './portfoy';
@@ -22,7 +24,8 @@ const ozetOku = () => {
 // Banka penceresinden gelen istekleri yanıtlar, çekimi kullanıcıya onaylatır.
 // Para hareketi önce kayıt deposuna yazılır (kişisel hesapta sunucuya da kaydedilir), sonra yanıt gönderilir: banka "işlendi"
 // yanıtı aldıysa kayıt kalıcıdır.
-export default function BankaBaglantisi({ setNakitHareketleri }) {
+// Gömülü açılışta HesapKapisi'ndan gelen banka kökeni köprü için alınır.
+export default function BankaBaglantisi({ setNakitHareketleri, bankaKoken = null }) {
   // Onay bekleyen çekim: { aktarim, yanitla }
   const [cekim, setCekim] = useState(null);
   const cekimRef = useRef(null);
@@ -77,9 +80,16 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
     const gomulu = window.parent !== window;
     const acan = gomulu ? window.parent : window.opener;
     if (kokenler.length === 0 || !acan) return;
+    // Köprü yalnızca doğrulanmış bir bankaya bağlanır: gömülüyken hesabı açan bankanın kökeni izinliyse
+    // hemen, değilse bankadan ilk geçerli istek geldiğinde. Banka olmayan bir pencere terminali açtıysa hiç bağlanmaz.
+    if (gomulu && bankaKoken && kokenler.includes(bankaKoken)) bankaBagla(acan, bankaKoken);
 
     const dinle = (olay) => {
+      // Bankanın para talebine verdiği yanıt bekleyen işleve iletilir.
+      if (bankaYanitiMi(olay, kokenler, acan)) return bankadanYanit(olay.data);
       if (!istekGecerliMi(olay, kokenler, acan)) return;
+      // Geçerli istek geldiğinde köprünün hedef kökeni isteğin geldiği kökenle güncellenir.
+      bankaBagla(acan, olay.origin);
       const gonder = (mesaj) => acan.postMessage(mesaj, olay.origin);
       const { tur, kimlik, veri } = olay.data;
       const yanitla = ({ durum, neden }) => gonder(yanitMesaji(kimlik, durum === 'ISLENDI', { durum }, neden));
@@ -115,8 +125,12 @@ export default function BankaBaglantisi({ setNakitHareketleri }) {
     window.addEventListener('message', dinle);
     // Gömülüyken hazır bilgisini HesapKapisi verir.
     if (!gomulu) acan.postMessage(hazirMesaji(), kokenler[0]);
-    return () => window.removeEventListener('message', dinle);
-  }, []);
+    // Bileşen kalkarken dinleyiciyle birlikte banka köprüsü de temizlenir.
+    return () => {
+      window.removeEventListener('message', dinle);
+      bankaBaglantisiKes();
+    };
+  }, [bankaKoken]);
 
   useEffect(() => { if (cekim) onayDugmesi.current?.focus(); }, [cekim]);
 

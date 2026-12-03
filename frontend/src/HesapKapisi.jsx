@@ -50,7 +50,8 @@ export default function HesapKapisi() {
       if (sonIstek !== kimlik) return yanitla(false, 'Başka bir hesap açıldı.');
       depoSec(deposu);
       acikRef.current = { anahtar: yatirimAnahtari, deposu };
-      setHesap({ kimlik, deposu, ad: typeof ad === 'string' ? ad.slice(0, 80) : '', yanitla });
+      // Hesap açan banka kökeni, gömülü modda köprünün doğru hedefe bağlanması için saklanır.
+      setHesap({ kimlik, deposu, ad: typeof ad === 'string' ? ad.slice(0, 80) : '', koken: olay.origin, yanitla });
     };
 
     const dinle = (olay) => {
@@ -104,7 +105,8 @@ export default function HesapKapisi() {
           Değişiklikler kaydedilemedi, yeniden deneniyor. Bu yazı kaybolmadan sayfayı kapatmayın.
         </div>
       )}
-      <App key={`${hesap.kimlik}-${anlik.nesil}`} hesapAdi={hesap.ad} />
+      {/* Gömülü modda banka kökeni App üzerinden BankaBaglantisi'na aktarılır. */}
+      <App key={`${hesap.kimlik}-${anlik.nesil}`} hesapAdi={hesap.ad} bankaKoken={hesap.koken} />
       <Diyalog />
     </>
   );

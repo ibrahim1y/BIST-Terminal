@@ -29,7 +29,23 @@ export const istekGecerliMi = (olay, kokenler, bankaPenceresi) => {
     && ISTEKLER.includes(m.tur) && typeof m.kimlik === 'string' && m.veri !== null && typeof m.veri === 'object';
 };
 
+// Bankanın para talebine verdiği yanıt. İstekle aynı köken ve pencere denetiminden geçer.
+export const bankaYanitiMi = (olay, kokenler, bankaPenceresi) => {
+  if (!bankaPenceresi || !kokenler.includes(olay?.origin) || olay.source !== bankaPenceresi) return false;
+  const m = olay.data;
+  return m !== null && typeof m === 'object' && m.kaynak === BANKA_KAYNAGI && m.surum === PROTOKOL_SURUMU
+    && m.tur === 'YANIT' && typeof m.kimlik === 'string' && typeof m.basarili === 'boolean';
+};
+
 export const hazirMesaji = () => ({ kaynak: PLATFORM_KAYNAGI, surum: PROTOKOL_SURUMU, tur: 'HAZIR' });
 
 export const yanitMesaji = (kimlik, basarili, veri, hata) =>
   ({ kaynak: PLATFORM_KAYNAGI, surum: PROTOKOL_SURUMU, tur: 'YANIT', kimlik, basarili, veri, ...(hata && { hata }) });
+
+// Platformdan bankaya tek yönlü bildirim mesajı üretir.
+export const bildirimMesaji = (veri) =>
+  ({ kaynak: PLATFORM_KAYNAGI, surum: PROTOKOL_SURUMU, tur: 'BILDIRIM', kimlik: crypto.randomUUID(), veri });
+
+// Düzenli yatırımda eksik nakit için bankadan para isteme mesajı üretir.
+export const paraTalebiMesaji = (kimlik, veri) =>
+  ({ kaynak: PLATFORM_KAYNAGI, surum: PROTOKOL_SURUMU, tur: 'PARA_TALEBI', kimlik, veri });

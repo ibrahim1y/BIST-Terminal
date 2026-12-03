@@ -1,6 +1,7 @@
 // Banka mesajlarının denetimi.
 import { describe, expect, it } from 'vitest';
-import { bankaKokeni, bankaKokenleri, hazirMesaji, istekGecerliMi, yanitMesaji } from './bankaMesaj';
+// Bildirim ve para talebi mesaj üreticileri test için içe aktarılır.
+import { bankaKokeni, bankaKokenleri, bankaYanitiMi, bildirimMesaji, hazirMesaji, istekGecerliMi, paraTalebiMesaji, yanitMesaji } from './bankaMesaj';
 
 const KOKEN = 'https://banka.ornek.test';
 const acan = {};
@@ -50,4 +51,47 @@ it('yanıt ve hazır mesajları protokol alanlarını taşır', () => {
   expect(yanitMesaji('k', false, { durum: 'ISLENMEDI' }, 'neden'))
     .toEqual({ kaynak: 'yatirim-platformu', surum: 1, tur: 'YANIT', kimlik: 'k', basarili: false, veri: { durum: 'ISLENMEDI' }, hata: 'neden' });
   expect(yanitMesaji('k', true, {})).not.toHaveProperty('hata');
+});
+
+// Fiyat alarmı bildirimi mesaj üreticisinin protokol alanlarını ve kimliğini doğrular.
+describe('bildirimMesaji', () => {
+  it('BILDIRIM türünde benzersiz kimlikli mesaj üretir', () => {
+    const veri = { tur: 'FIYAT_ALARMI', sembol: 'THYAO', hedef: 310.5, fiyat: 311.2, yon: 'UST' };
+    const ilk = bildirimMesaji(veri);
+    const ikinci = bildirimMesaji(veri);
+    expect(ilk).toMatchObject({ kaynak: 'yatirim-platformu', surum: 1, tur: 'BILDIRIM', veri });
+    expect(typeof ilk.kimlik).toBe('string');
+    expect(ilk.kimlik.length).toBeGreaterThan(0);
+    expect(ilk.kimlik).not.toBe(ikinci.kimlik);
+  });
+});
+
+// Düzenli yatırım için bankadan para talebi mesaj üreticisini doğrular.
+describe('paraTalebiMesaji', () => {
+  it('PARA_TALEBI türünde verilen kimlik ve veriyle mesaj üretir', () => {
+    const veri = { tutarKurus: 50000, aciklama: 'Düzenli yatırım: THYAO', talimatId: 't1' };
+    expect(paraTalebiMesaji('talep-1', veri)).toEqual({
+      kaynak: 'yatirim-platformu',
+      surum: 1,
+      tur: 'PARA_TALEBI',
+      kimlik: 'talep-1',
+      veri,
+    });
+  });
+});
+
+// Bankanın yanıtı yalnızca izinli kökenden ve banka penceresinden kabul edilir.
+describe('bankaYanitiMi', () => {
+  const pencere = {};
+  const KOKEN = 'https://banka.ornek.test';
+  const yanit = { kaynak: 'banka-simulasyonu', surum: 1, tur: 'YANIT', kimlik: 'k1', basarili: false, veri: {} };
+  it('geçerli yanıtı kabul eder', () => {
+    expect(bankaYanitiMi({ origin: KOKEN, source: pencere, data: yanit }, [KOKEN], pencere)).toBe(true);
+  });
+  it('başka kökenden, başka pencereden veya bozuk yanıtı reddeder', () => {
+    expect(bankaYanitiMi({ origin: 'https://kotu.test', source: pencere, data: yanit }, [KOKEN], pencere)).toBe(false);
+    expect(bankaYanitiMi({ origin: KOKEN, source: {}, data: yanit }, [KOKEN], pencere)).toBe(false);
+    expect(bankaYanitiMi({ origin: KOKEN, source: pencere, data: { ...yanit, basarili: 'hayir' } }, [KOKEN], pencere)).toBe(false);
+    expect(bankaYanitiMi({ origin: KOKEN, source: pencere, data: { ...yanit, tur: 'PARA_GONDER' } }, [KOKEN], pencere)).toBe(false);
+  });
 });

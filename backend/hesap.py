@@ -191,6 +191,15 @@ def veri_denetle(veri: dict[str, Any]) -> None:
                 raise HTTPException(400, "duzenliYatirimlar olusturma alanı geçersiz")
             if son_donem is not None and (not isinstance(son_donem, str) or not DONEM_BICIMI.fullmatch(son_donem)):
                 raise HTTPException(400, "duzenliYatirimlar sonDonem alanı geçersiz")
+            # İsteğe bağlı para talebi dönemi (YYYY-AA) ve zamanı (ms) alanlarını doğrular.
+            talep_donem = kayit.get("talepDonem")
+            talep_zamani = kayit.get("talepZamani")
+            if talep_donem is not None and (not isinstance(talep_donem, str) or not DONEM_BICIMI.fullmatch(talep_donem)):
+                raise HTTPException(400, "duzenliYatirimlar talepDonem alanı geçersiz")
+            if talep_zamani is not None and (
+                isinstance(talep_zamani, bool) or not isinstance(talep_zamani, (int, float)) or not math.isfinite(talep_zamani) or talep_zamani < 0
+            ):
+                raise HTTPException(400, "duzenliYatirimlar talepZamani alanı geçersiz")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())

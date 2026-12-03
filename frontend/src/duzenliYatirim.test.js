@@ -1,12 +1,19 @@
 // Düzenli yatırım talimatı saf mantık birim testleri.
 import { describe, expect, it } from 'vitest';
+// Para talebi yardımcı fonksiyonları test için içe aktarılır.
 import {
   EN_AZ_TUTAR,
   EN_FAZLA_TALIMAT,
   EN_FAZLA_TUTAR,
+  TALEP_BEKLEME_MS,
   donemAnahtari,
   donemiIsaretle,
+  eksikTutarKurus,
   gecerliTalimat,
+  talebiIsaretle,
+  talebiSonlandir,
+  talepBekleniyorMu,
+  talepGerekliMi,
   talimatEkle,
   talimatHesabi,
   talimatSil,
@@ -137,5 +144,65 @@ describe('gecerliTalimat', () => {
     expect(gecerliTalimat({ ...gecerli, gun: 29 })).toBe(false);
     expect(gecerliTalimat({ ...gecerli, sonDonem: '2026-13' })).toBe(false);
     expect(gecerliTalimat({ ...gecerli, olusturma: 'gecersiz' })).toBe(false);
+    // İsteğe bağlı talepDonem ve talepZamani alanlarının geçerliliği denetlenir.
+    expect(gecerliTalimat({ ...gecerli, talepDonem: null, talepZamani: null })).toBe(true);
+    expect(gecerliTalimat({ ...gecerli, talepDonem: '2026-03', talepZamani: 1700000000000 })).toBe(true);
+    expect(gecerliTalimat({ ...gecerli, talepDonem: '2026-13' })).toBe(false);
+    expect(gecerliTalimat({ ...gecerli, talepZamani: -1 })).toBe(false);
+    expect(gecerliTalimat({ ...gecerli, talepZamani: NaN })).toBe(false);
+    expect(gecerliTalimat({ ...gecerli, talepZamani: '1000' })).toBe(false);
+  });
+});
+
+// Nakit yetersizliğinde bankadan para talebi saf fonksiyonlarının birim testleri.
+describe('para talebi yardımcıları', () => {
+  const talimat = { id: 't1', sembol: 'THYAO', tutar: 1000, gun: 5, olusturma: '2026-03-01T00:00:00.000Z', sonDonem: null };
+
+  it('talepGerekliMi yalnızca nakit yetersiz, banka bağlı ve dönem talep edilmemişse true döner', () => {
+    expect(talepGerekliMi(talimat, { hata: 'Nakit yetersiz' }, true, '2026-03')).toBe(true);
+    expect(talepGerekliMi(talimat, { hata: 'Nakit yetersiz' }, false, '2026-03')).toBe(false);
+    expect(talepGerekliMi(talimat, { hata: 'Tutar bir lot almaya yetmiyor' }, true, '2026-03')).toBe(false);
+    expect(talepGerekliMi(talimat, { lot: 3, tutar: 900 }, true, '2026-03')).toBe(false);
+    expect(talepGerekliMi({ ...talimat, talepDonem: '2026-03' }, { hata: 'Nakit yetersiz' }, true, '2026-03')).toBe(false);
+    expect(talepGerekliMi({ ...talimat, talepDonem: '2026-02' }, { hata: 'Nakit yetersiz' }, true, '2026-03')).toBe(true);
+  });
+
+  it('talepBekleniyorMu iki dakikalık bekleme penceresini doğru değerlendirir', () => {
+    const baslangic = 1700000000000;
+    const isaretli = { ...talimat, talepDonem: '2026-03', talepZamani: baslangic };
+    expect(talepBekleniyorMu(isaretli, '2026-03', baslangic)).toBe(true);
+    expect(talepBekleniyorMu(isaretli, '2026-03', baslangic + TALEP_BEKLEME_MS - 1)).toBe(true);
+    expect(talepBekleniyorMu(isaretli, '2026-03', baslangic + TALEP_BEKLEME_MS)).toBe(false);
+    expect(talepBekleniyorMu(isaretli, '2026-04', baslangic + 1000)).toBe(false);
+    expect(talepBekleniyorMu(talimat, '2026-03', baslangic)).toBe(false);
+  });
+
+  it('eksikTutarKurus alınabilecek lot tutarından nakdi düşüp kuruşa yukarı yuvarlar', () => {
+    expect(eksikTutarKurus(talimat, 300, 400)).toBe(50000);
+    expect(eksikTutarKurus(talimat, 300, 899.99)).toBe(1);
+    expect(eksikTutarKurus(talimat, 300, 899.991)).toBe(1);
+    expect(eksikTutarKurus(talimat, 100.004, 0)).toBe(90004);
+    expect(eksikTutarKurus(talimat, 300, 900)).toBe(0);
+    expect(eksikTutarKurus(talimat, 1500, 0)).toBe(0);
+    expect(eksikTutarKurus(talimat, 0, 0)).toBe(0);
+  });
+
+  it('talebiIsaretle yalnızca eşleşen talimatın talep alanlarını günceller', () => {
+    const liste = [talimat, { ...talimat, id: 't2', sembol: 'ASELS' }];
+    const sonuc = talebiIsaretle(liste, 't1', '2026-03', 1700000000000);
+    expect(sonuc[0]).toMatchObject({ id: 't1', talepDonem: '2026-03', talepZamani: 1700000000000, sonDonem: null });
+    expect(sonuc[1]).toEqual(liste[1]);
+  });
+});
+
+// Reddedilen talepte bekleme biter, talep dönemi korunur ve yeni talep gönderilmez.
+describe('talebiSonlandir', () => {
+  it('yalnızca ilgili talimatın bekleme zamanını sıfırlar', () => {
+    const liste = [{ id: 'a', talepDonem: '2026-12', talepZamani: 1000 }, { id: 'b', talepDonem: '2026-12', talepZamani: 1000 }];
+    const yeni = talebiSonlandir(liste, 'a');
+    expect(yeni[0]).toEqual({ id: 'a', talepDonem: '2026-12', talepZamani: 0 });
+    expect(yeni[1]).toBe(liste[1]);
+    expect(talepBekleniyorMu(yeni[0], '2026-12', Date.UTC(2026, 11, 3))).toBe(false);
+    expect(talepGerekliMi(yeni[0], { hata: 'Nakit yetersiz' }, true, '2026-12')).toBe(false);
   });
 });

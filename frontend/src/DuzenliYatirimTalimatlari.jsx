@@ -36,8 +36,9 @@ export default function DuzenliYatirimTalimatlari({ hisseler, seciliSembol, tali
   return (
     <div className="p-4 border-b border-cizgi space-y-2.5">
       <h3 className="text-[11px] font-semibold tracking-widest text-murekkep-3">DÜZENLİ YATIRIM</h3>
+      {/* Banka bağlantısında otomatik para talebi bilgisi eklenir. */}
       <p className="text-xs text-murekkep-3">
-        Talimat, terminal açıkken vadesi gelince nakit bakiyenizle o anki fiyattan alım yapar.
+        Talimat, terminal açıkken vadesi gelince nakit bakiyenizle o anki fiyattan alım yapar. Terminal bankanın içinde açıkken nakit yetmezse eksik tutar, bankada verdiğiniz otomatik yatırım izni sınırında bankadan istenir.
       </p>
       <form onSubmit={gonder} className="space-y-2">
         <div className="flex flex-wrap gap-2">

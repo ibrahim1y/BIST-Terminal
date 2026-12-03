@@ -128,10 +128,13 @@ class HesapTestleri(unittest.TestCase):
             "sonDonem": None,
         }
         tamamlanmis = talimat | {"id": "t2", "sembol": "ASELS", "tutar": 2500.5, "gun": 28, "sonDonem": "2026-03"}
+        # Para talebi alanları dolu ve boş (null) kayıtların kabul edildiği test edilir.
+        talepli = talimat | {"id": "t3", "sembol": "GARAN", "talepDonem": "2026-03", "talepZamani": 1700000000000}
+        bos_talepli = talimat | {"id": "t4", "sembol": "KCHOL", "talepDonem": None, "talepZamani": None}
         # Alan olmadan da kayıt kabul edilir.
         self.assertEqual(self.yaz(0, veri()), {"surum": 1})
-        self.assertEqual(self.yaz(1, veri() | {"duzenliYatirimlar": [talimat, tamamlanmis]}), {"surum": 2})
-        self.assertEqual(self.oku()["veri"]["duzenliYatirimlar"], [talimat, tamamlanmis])
+        self.assertEqual(self.yaz(1, veri() | {"duzenliYatirimlar": [talimat, tamamlanmis, talepli, bos_talepli]}), {"surum": 2})
+        self.assertEqual(self.oku()["veri"]["duzenliYatirimlar"], [talimat, tamamlanmis, talepli, bos_talepli])
         # En fazla 10 talimat kabul edilir.
         self.hata(413, self.yaz, 2, veri() | {"duzenliYatirimlar": [talimat] * 11})
         # Geçersiz gün, tutar ve diğer alanlar reddedilir.
@@ -152,6 +155,15 @@ class HesapTestleri(unittest.TestCase):
             talimat | {"olusturma": "dün"},
             talimat | {"sonDonem": "2026-13"},
             talimat | {"sonDonem": "2026-3"},
+            # Geçersiz talepDonem ve talepZamani değerleri 400 ile reddedilir.
+            talimat | {"talepDonem": "2026-13"},
+            talimat | {"talepDonem": "2026-3"},
+            talimat | {"talepDonem": 202603},
+            talimat | {"talepZamani": -1},
+            talimat | {"talepZamani": True},
+            talimat | {"talepZamani": "1700000000000"},
+            talimat | {"talepZamani": float("nan")},
+            talimat | {"talepZamani": float("inf")},
         ):
             self.hata(400, self.yaz, 2, veri() | {"duzenliYatirimlar": [gecersiz]})
 

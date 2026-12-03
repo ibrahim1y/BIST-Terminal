@@ -52,7 +52,9 @@ import GostergeSeridi from './GostergeSeridi';
 // Banka aktarımları.
 import { aktarimKimlikleriniSakla } from './aktarim';
 import BankaBaglantisi from './BankaBaglantisi';
-import { bankaKokeni } from './bankaMesaj';
+// Bankaya fiyat alarmı bildirimi ve para talebi göndermek için mesaj üreticileri ve köprü içe aktarılır.
+import { bankaKokeni, bildirimMesaji, paraTalebiMesaji } from './bankaMesaj';
+import { bankayaBagliMi, bankayaGonder } from './bankaKoprusu';
 // Kayıtlar tarayıcıda veya kişisel hesapta tutulur.
 import { depo } from './depo';
 // Gömülü sayfada alert ve confirm çalışmadığı için uygulama içi pencereler kullanılır.
@@ -60,10 +62,16 @@ import { bildir, onayla } from './bildirim';
 import { alarmMesaji, alarmOlustur, gecerliAlarm, tetiklenenAlarmlar } from './alarm';
 import FiyatAlarmi from './FiyatAlarmi';
 // Düzenli yatırım talimatları mantığı ve arayüz bileşeni içe aktarılır.
+// Nakit yetersizliğinde bankadan para talebi için yardımcı fonksiyonlar içe aktarılır.
 import {
   donemAnahtari,
   donemiIsaretle,
+  eksikTutarKurus,
   gecerliTalimat,
+  talebiIsaretle,
+  talebiSonlandir,
+  talepBekleniyorMu,
+  talepGerekliMi,
   talimatEkle,
   talimatHesabi,
   talimatSil,
@@ -340,6 +348,16 @@ const alarmlariDenetle = (alarmlarRef, setFiyatAlarmlari, gelenler) => {
   alarmlarRef.current = alarmlarRef.current.filter(a => !silinecek.has(a.id));
   setFiyatAlarmlari(onceki => onceki.filter(a => !silinecek.has(a.id)));
   bildir(tetiklenen.map(a => alarmMesaji(a, fiyatlar[a.sembol])).join('\n'));
+  // Tetiklenen her fiyat alarmı banka bağlıysa bankaya da bildirilir.
+  for (const alarm of tetiklenen) {
+    bankayaGonder(bildirimMesaji({
+      tur: 'FIYAT_ALARMI',
+      sembol: alarm.sembol,
+      hedef: alarm.hedef,
+      fiyat: fiyatlar[alarm.sembol],
+      yon: alarm.yon,
+    }));
+  }
 };
 
 // Gelen güncel fiyatlarla vadesi gelen düzenli yatırım talimatlarını çalıştırır, alım veya atlama bildirir.
@@ -349,74 +367,120 @@ const talimatlariDenetle = (
   gelenler,
 ) => {
   if (!Array.isArray(gelenler) || gelenler.length === 0) return;
-  const simdi = new Date();
-  // Talimatlar kayıttan taze okunur ve işaretlenince hemen yazılır. Terminal iki sekmede açıksa
-  // ikinci sekme aynı ayın talimatını çalıştırılmış görür; aynı alım iki kez yapılmaz.
-  talimatlarRef.current = kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat);
-  const vadeliler = vadesiGelenler(talimatlarRef.current, simdi);
-  if (vadeliler.length === 0) return;
 
-  const gelenHarita = new Map(gelenler.map(h => [h.sembol, h]));
-  const donem = donemAnahtari(simdi);
-  let guncelTalimatlar = talimatlarRef.current;
-  let guncelPortfoy = portfoyRef.current;
-  let guncelIslemler = islemlerRef.current;
-  let guncelNakit = nakitRef.current;
-  const kullanilanIdler = new Set([...guncelIslemler, ...guncelNakit].map(k => k.id));
-  const benzersizZaman = () => {
-    let ms = simdi.getTime();
-    while (kullanilanIdler.has(ms)) ms += 1;
-    kullanilanIdler.add(ms);
-    return new Date(ms);
-  };
+  // İki sekmede aynı anda çift alımı önlemek için denetim gövdesi kilit içinde çalışacak şekilde ayrılır.
+  const calistir = () => {
+    const simdi = new Date();
+    // Talimatlar kayıttan taze okunur ve işaretlenince hemen yazılır. Terminal iki sekmede açıksa
+    // ikinci sekme aynı ayın talimatını çalıştırılmış görür; aynı alım iki kez yapılmaz.
+    talimatlarRef.current = kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat);
+    const vadeliler = vadesiGelenler(talimatlarRef.current, simdi);
+    if (vadeliler.length === 0) return;
 
-  let talimatDegisti = false;
-  let alimYapildi = false;
-  const alimlar = [];
-  const bildirimler = [];
+    const gelenHarita = new Map(gelenler.map(h => [h.sembol, h]));
+    const donem = donemAnahtari(simdi);
+    let guncelTalimatlar = talimatlarRef.current;
+    let guncelPortfoy = portfoyRef.current;
+    let guncelIslemler = islemlerRef.current;
+    let guncelNakit = nakitRef.current;
+    const kullanilanIdler = new Set([...guncelIslemler, ...guncelNakit].map(k => k.id));
+    const benzersizZaman = () => {
+      let ms = simdi.getTime();
+      while (kullanilanIdler.has(ms)) ms += 1;
+      kullanilanIdler.add(ms);
+      return new Date(ms);
+    };
 
-  for (const talimat of vadeliler) {
-    const hisse = gelenHarita.get(talimat.sembol);
-    if (!hisse || !Number.isFinite(hisse.fiyat) || hisse.fiyat <= 0) continue;
+    let talimatDegisti = false;
+    let alimYapildi = false;
+    // Bankadan para bekleyen talimatın kullanacağı mevcut nakit ayrılır; aynı anda vadesi gelen
+    // ikinci talimat bu nakdi kendi payı sanıp eksik tutarı az istemez.
+    let ayrilanNakit = 0;
+    const alimlar = [];
+    const bildirimler = [];
 
-    const bakiye = bakiyeHesapla(guncelNakit);
-    const hesap = talimatHesabi(talimat, hisse.fiyat, bakiye);
-    guncelTalimatlar = donemiIsaretle(guncelTalimatlar, talimat.id, donem);
-    talimatDegisti = true;
+    for (const talimat of vadeliler) {
+      const hisse = gelenHarita.get(talimat.sembol);
+      if (!hisse || !Number.isFinite(hisse.fiyat) || hisse.fiyat <= 0) continue;
 
-    if (hesap.hata) {
-      bildirimler.push(`Düzenli yatırım atlandı: ${talimat.sembol}, ${hesap.hata}`);
-      continue;
+      const bakiye = Math.max(bakiyeHesapla(guncelNakit) - ayrilanNakit, 0);
+      const hesap = talimatHesabi(talimat, hisse.fiyat, bakiye);
+
+      // Nakit yetersizse ve banka bağlıysa eksik tutar bankadan istenir; bekleme süresinde talimat atlanmaz.
+      if (hesap.hata === 'Nakit yetersiz') {
+        const simdiMs = simdi.getTime();
+        const ayir = () => { ayrilanNakit += Math.min(bakiye, Math.floor(talimat.tutar / hisse.fiyat) * hisse.fiyat); };
+        if (talepGerekliMi(talimat, hesap, bankayaBagliMi(), donem)) {
+          const tutarKurus = eksikTutarKurus(talimat, hisse.fiyat, bakiye);
+          if (tutarKurus > 0 && bankayaGonder(paraTalebiMesaji(crypto.randomUUID(), {
+            tutarKurus,
+            aciklama: `Düzenli yatırım: ${talimat.sembol}`,
+            talimatId: talimat.id,
+          }), (yanit) => {
+            // Banka parayı göndermediyse iki dakika boşuna beklenmez; neden kullanıcıya bildirilir.
+            if (yanit.basarili) return;
+            const liste = talebiSonlandir(kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat), talimat.id);
+            talimatlarRef.current = liste;
+            depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(liste));
+            setDuzenliYatirimlar(liste);
+            bildir(`Düzenli yatırım: ${talimat.sembol} için banka para göndermedi${typeof yanit.hata === 'string' ? `: ${yanit.hata.slice(0, 120)}` : ''}`);
+          })) {
+            ayir();
+            guncelTalimatlar = talebiIsaretle(guncelTalimatlar, talimat.id, donem, simdiMs);
+            talimatDegisti = true;
+            bildirimler.push(`Düzenli yatırım: ${talimat.sembol} için bankadan ${fiyatYaz(tutarKurus / 100)} ₺ istendi`);
+            continue;
+          }
+        } else if (talepBekleniyorMu(talimat, donem, simdiMs)) {
+          ayir();
+          continue;
+        }
+      }
+
+      guncelTalimatlar = donemiIsaretle(guncelTalimatlar, talimat.id, donem);
+      talimatDegisti = true;
+
+      if (hesap.hata) {
+        bildirimler.push(`Düzenli yatırım atlandı: ${talimat.sembol}, ${hesap.hata}`);
+        continue;
+      }
+
+      const islemZamani = benzersizZaman();
+      const kayit = islemKaydi('AL', talimat.sembol, hesap.lot, hisse.fiyat, islemZamani);
+      guncelPortfoy = alimUygula(guncelPortfoy, hisse, hesap.lot, hisse.fiyat);
+      guncelIslemler = [kayit, ...guncelIslemler];
+      const hareket = nakitHareketi('ALIM', -kayit.tutar, `Düzenli yatırım: ${talimat.sembol}`, islemZamani);
+      guncelNakit = [hareket, ...guncelNakit];
+      alimlar.push({ hisse, lot: hesap.lot, fiyat: hisse.fiyat, kayit, hareket });
+      alimYapildi = true;
+      bildirimler.push(`Düzenli yatırım: ${talimat.sembol} ${hesap.lot} lot alındı`);
     }
 
-    const islemZamani = benzersizZaman();
-    const kayit = islemKaydi('AL', talimat.sembol, hesap.lot, hisse.fiyat, islemZamani);
-    guncelPortfoy = alimUygula(guncelPortfoy, hisse, hesap.lot, hisse.fiyat);
-    guncelIslemler = [kayit, ...guncelIslemler];
-    const hareket = nakitHareketi('ALIM', -kayit.tutar, `Düzenli yatırım: ${talimat.sembol}`, islemZamani);
-    guncelNakit = [hareket, ...guncelNakit];
-    alimlar.push({ hisse, lot: hesap.lot, fiyat: hisse.fiyat, kayit, hareket });
-    alimYapildi = true;
-    bildirimler.push(`Düzenli yatırım: ${talimat.sembol} ${hesap.lot} lot alındı`);
-  }
+    if (!talimatDegisti) return;
+    talimatlarRef.current = guncelTalimatlar;
+    depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(guncelTalimatlar));
+    setDuzenliYatirimlar(guncelTalimatlar);
+    if (alimYapildi) {
+      portfoyRef.current = guncelPortfoy;
+      islemlerRef.current = guncelIslemler;
+      nakitRef.current = guncelNakit;
+      // Alımlar güncel duruma eklenir; aynı anda yapılan elle işlem varsa üzerine yazılmaz.
+      setPortfoy(onceki => alimlar.reduce((p, a) => alimUygula(p, a.hisse, a.lot, a.fiyat), onceki));
+      setIslemGecmisi(onceki => [...alimlar.map(a => a.kayit).reverse(), ...onceki]);
+      setNakitHareketleri(onceki => [...alimlar.map(a => a.hareket).reverse(), ...onceki]);
+    }
+    if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
+  };
 
-  if (!talimatDegisti) return;
-  talimatlarRef.current = guncelTalimatlar;
-  depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(guncelTalimatlar));
-  setDuzenliYatirimlar(guncelTalimatlar);
-  if (alimYapildi) {
-    portfoyRef.current = guncelPortfoy;
-    islemlerRef.current = guncelIslemler;
-    nakitRef.current = guncelNakit;
-    // Alımlar güncel duruma eklenir; aynı anda yapılan elle işlem varsa üzerine yazılmaz.
-    setPortfoy(onceki => alimlar.reduce((p, a) => alimUygula(p, a.hisse, a.lot, a.fiyat), onceki));
-    setIslemGecmisi(onceki => [...alimlar.map(a => a.kayit).reverse(), ...onceki]);
-    setNakitHareketleri(onceki => [...alimlar.map(a => a.hareket).reverse(), ...onceki]);
+  // Tarayıcı Web Locks destekliyorsa denetim özel kilit altında, değilse doğrudan çalıştırılır.
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request('bist-duzenli-yatirim', calistir);
   }
-  if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
+  return calistir();
 };
 
-function App({ hesapAdi = null }) {
+// Gömülü modda banka kökeni BankaBaglantisi bileşenine iletilmek üzere alınır.
+function App({ hesapAdi = null, bankaKoken = null }) {
   const koyuTema = useTemaAdi() === 'koyu';
   // Uygulama portföy sekmesiyle açılır.
   const [aktifSekme, setAktifSekme] = useState('portfoy'); 
@@ -1019,7 +1083,8 @@ function App({ hesapAdi = null }) {
   return (
     <div className="min-h-screen bg-zemin text-murekkep font-sans relative">
       {/* Banka penceresinden gelen istekler ve çekim onayı. */}
-      <BankaBaglantisi setNakitHareketleri={setNakitHareketleri} />
+      {/* Banka kökeni köprü kaydı için BankaBaglantisi'na geçirilir. */}
+      <BankaBaglantisi setNakitHareketleri={setNakitHareketleri} bankaKoken={bankaKoken} />
       {/* Sekmeler altı çizili, nakit bakiye ve para yatırma her sayfada sağ üstte. */}
       <nav className="bg-zemin px-4 sm:px-7 py-3 flex flex-wrap items-center gap-x-5 gap-y-2 sticky top-0 z-20">
         <h1 className="text-xl font-semibold tracking-tight cursor-pointer" onClick={() => setAktifSekme('portfoy')}>
