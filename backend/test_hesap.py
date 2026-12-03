@@ -96,6 +96,14 @@ class HesapTestleri(unittest.TestCase):
         self.hata(413, self.yaz, 0, veri(portfoy=[{}] * 501))
         self.hata(413, self.yaz, 0, veri(favoriler=["x" * hesap.VERI_SINIRI]))
 
+    # Fiyat alarmları isteğe bağlı alandır; eski arayüzün kaydı da yeni arayüzünkü de kabul edilir.
+    def test_istege_bagli_fiyat_alarmlari(self):
+        alarm = {"id": "1", "sembol": "THYAO", "hedef": 320.0, "yon": "UST"}
+        self.assertEqual(self.yaz(0, veri() | {"fiyatAlarmlari": [alarm]}), {"surum": 1})
+        self.assertEqual(self.oku()["veri"]["fiyatAlarmlari"], [alarm])
+        self.hata(400, self.yaz, 1, veri() | {"fiyatAlarmlari": ["THYAO"]})
+        self.hata(413, self.yaz, 1, veri() | {"fiyatAlarmlari": [alarm] * 51})
+
     def test_bir_adres_sinirli_sayida_hesap_acabilir_ama_kaydetmeye_devam_eder(self):
         for i in range(3):
             self.yaz(0, veri(), f"{i:064x}")

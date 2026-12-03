@@ -57,6 +57,8 @@ import { bankaKokeni } from './bankaMesaj';
 import { depo } from './depo';
 // Gömülü sayfada alert ve confirm çalışmadığı için uygulama içi pencereler kullanılır.
 import { bildir, onayla } from './bildirim';
+import { alarmMesaji, alarmOlustur, gecerliAlarm, tetiklenenAlarmlar } from './alarm';
+import FiyatAlarmi from './FiyatAlarmi';
 // Grafik renkleri açık ve koyu temaya göre değişir.
 import { temaDegistir, useTema, useTemaAdi } from './tema';
 import HisseListesi from './HisseListesi';
@@ -315,6 +317,18 @@ const TradingViewChart = ({ data, tip, saatGoster, gostergeler = [] }) => {
 };
 
 // hesapAdi yalnızca bankanın içinde, kişisel hesapla açıldığında verilir.
+// Gelen fiyatlarla hedefe ulaşan alarmlar bildirilir ve silinir. Yalnızca piyasadan yeni gelen fiyatlarla
+// çağrılır, eski kayıtlı fiyatla alarm çalışmaz. Fiyatlar zamanlayıcıyla geldiği için alarm listesi ref'ten okunur.
+const alarmlariDenetle = (alarmlarRef, setFiyatAlarmlari, gelenler) => {
+  const fiyatlar = Object.fromEntries(gelenler.map(h => [h.sembol, h.fiyat]));
+  const tetiklenen = tetiklenenAlarmlar(alarmlarRef.current, fiyatlar);
+  if (tetiklenen.length === 0) return;
+  const silinecek = new Set(tetiklenen.map(a => a.id));
+  alarmlarRef.current = alarmlarRef.current.filter(a => !silinecek.has(a.id));
+  setFiyatAlarmlari(onceki => onceki.filter(a => !silinecek.has(a.id)));
+  bildir(tetiklenen.map(a => alarmMesaji(a, fiyatlar[a.sembol])).join('\n'));
+};
+
 function App({ hesapAdi = null }) {
   const koyuTema = useTemaAdi() === 'koyu';
   // Uygulama portföy sekmesiyle açılır.
@@ -440,6 +454,15 @@ function App({ hesapAdi = null }) {
     depo.setItem('bist_islem_gecmisi', JSON.stringify(islemGecmisi));
   }, [islemGecmisi]);
 
+  // Fiyat alarmları da kayıt deposunda (tarayıcı veya kişisel hesap) tutulur.
+  const [fiyatAlarmlari, setFiyatAlarmlari] = useState(() => kayitliListeyiOku('bist_fiyat_alarmlari', gecerliAlarm));
+  // Fiyatlar zamanlayıcıyla gelir; denetim her zaman güncel alarm listesini görsün diye liste ayrıca ref'te tutulur.
+  const alarmlarRef = useRef(fiyatAlarmlari);
+  useEffect(() => {
+    alarmlarRef.current = fiyatAlarmlari;
+    depo.setItem('bist_fiyat_alarmlari', JSON.stringify(fiyatAlarmlari));
+  }, [fiyatAlarmlari]);
+
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
   useEffect(() => {
@@ -448,6 +471,7 @@ function App({ hesapAdi = null }) {
       bist_islem_gecmisi: () => setIslemGecmisi(kayitliListeyiOku('bist_islem_gecmisi', gecerliIslemKaydi)),
       bist_nakit_hareketleri: () => setNakitHareketleri(kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi)),
       bist_bolunmeler: () => setUygulananBolunmeler(kayitliListeyiOku('bist_bolunmeler', s => typeof s === 'string')),
+      bist_fiyat_alarmlari: () => setFiyatAlarmlari(kayitliListeyiOku('bist_fiyat_alarmlari', gecerliAlarm)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -477,6 +501,7 @@ function App({ hesapAdi = null }) {
         // Piyasa sayfasındaki panel boş kalmasın diye ilk hisse seçili gelir.
         setSeciliHisse(onceki => onceki ?? data[0]);
         setPiyasaHatasi(false);
+        alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
       })
       .catch(error => {
         console.error("Arka plan veri güncelleme hatası:", error);
@@ -495,7 +520,8 @@ function App({ hesapAdi = null }) {
 
   // Endeksten çıkan ama portföyde duran hisseler piyasa listesinde gelmez.
   // Bu hisseler her piyasa güncellemesinden sonra ayrıca sorulur, fiyatları ve satış bilgileri güncel kalır.
-  const endeksDisi = endeksDisiSemboller(portfoy, hisseler).join(',');
+  // Alarm kurulu ama endekste olmayan hisselerin fiyatı da sorulur, yoksa alarmları hiç çalışmazdı.
+  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari], hisseler).join(',');
   useEffect(() => {
     if (!endeksDisi) return;
     let iptal = false;
@@ -507,6 +533,7 @@ function App({ hesapAdi = null }) {
       .then(data => {
         if (iptal || !Array.isArray(data)) return;
         setEkHisseler(data);
+        alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
         setSonFiyatlar(onceki => ({ ...onceki, ...Object.fromEntries(data.map(h => [h.sembol, h.fiyat])) }));
       })
       .catch(error => {
@@ -555,6 +582,18 @@ function App({ hesapAdi = null }) {
     const disarida = new Set(endeksDisi.split(','));
     return [...hisseler, ...ekHisseler.filter(h => disarida.has(h.sembol))];
   }, [hisseler, ekHisseler, endeksDisi]);
+
+  // Seçili hisseye alarm kurma ve silme.
+  const alarmEkle = (hedef) => {
+    const { alarm, hata } = alarmOlustur(fiyatAlarmlari, seciliHisse.sembol, hedef, seciliFiyat);
+    if (hata) {
+      bildir(hata);
+      return false;
+    }
+    setFiyatAlarmlari(onceki => [...onceki, alarm]);
+    return true;
+  };
+  const alarmSil = (id) => setFiyatAlarmlari(onceki => onceki.filter(a => a.id !== id));
 
   useEffect(() => {
     if (seciliHisse) {
@@ -1049,6 +1088,7 @@ function App({ hesapAdi = null }) {
                   </button>
                 </div>
               )}
+              {seciliHisse && <FiyatAlarmi sembol={seciliHisse.sembol} alarmlar={fiyatAlarmlari} ekle={alarmEkle} sil={alarmSil} />}
               {seciliGuncel && <HisseOzeti hisse={seciliGuncel} fiyat={seciliFiyat} />}
               {hisseler.length > 0 && (
                 <>

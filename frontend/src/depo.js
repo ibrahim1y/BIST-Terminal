@@ -23,6 +23,7 @@ const ALANLAR = {
   favoriler: 'bist_favoriler',
   bolunmeler: 'bist_bolunmeler',
   islenenAktarimlar: 'bist_islenen_aktarimlar',
+  fiyatAlarmlari: 'bist_fiyat_alarmlari',
 };
 const SUNUCU_ADLARI = new Set(Object.values(ALANLAR));
 // Tarayıcı, sayfa kapanırken süren istekleri ancak bu boyuta kadar tamamlar.

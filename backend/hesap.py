@@ -34,6 +34,8 @@ SAATLIK_YENI_HESAP = 20
 # Hesapta saklanan listeler ve en fazla uzunlukları.
 KAYIT_LISTELERI = {"portfoy": 500, "islemGecmisi": koruma.ISLEM_SINIRI, "nakitHareketleri": 2 * koruma.ISLEM_SINIRI}
 METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 * koruma.ISLEM_SINIRI}
+# Sonradan eklenen alanlar. Kayıtta bulunmayabilir; böylece güncellemeden önce açılmış sekmeler kaydetmeye devam eder.
+ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -137,9 +139,11 @@ def depo_ac() -> Depo | None:
 
 def veri_denetle(veri: dict[str, Any]) -> None:
     """Beklenmeyen alanları ve sınırı aşan verileri reddeder. Kayıtların içeriğini arayüz okurken ayrıca denetler."""
-    if set(veri) != set(KAYIT_LISTELERI) | set(METIN_LISTELERI):
+    zorunlu = set(KAYIT_LISTELERI) | set(METIN_LISTELERI)
+    if not zorunlu <= set(veri) <= zorunlu | set(ISTEGE_BAGLI_KAYIT_LISTELERI):
         raise HTTPException(400, "Hesap alanları eksik veya geçersiz")
-    for tur, listeler in ((dict, KAYIT_LISTELERI), (str, METIN_LISTELERI)):
+    istege_bagli = {ad: s for ad, s in ISTEGE_BAGLI_KAYIT_LISTELERI.items() if ad in veri}
+    for tur, listeler in ((dict, KAYIT_LISTELERI), (str, METIN_LISTELERI), (dict, istege_bagli)):
         for ad, sinir in listeler.items():
             liste = veri[ad]
             if not isinstance(liste, list) or not all(isinstance(k, tur) for k in liste):
