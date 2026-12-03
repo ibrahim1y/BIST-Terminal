@@ -117,6 +117,44 @@ class HesapTestleri(unittest.TestCase):
         self.hata(400, self.yaz, 2, veri() | {"izlemeListeleri": [{"id": "l1", "ad": "Sanayi", "semboller": [1]}]})
         self.hata(413, self.yaz, 2, veri() | {"izlemeListeleri": [{"id": "l1", "ad": "Sanayi", "semboller": [f"S{i}" for i in range(101)]}]})
 
+    # Düzenli yatırım talimatlarının isteğe bağlılığını, alan doğrulamasını ve sınırlarını test eder.
+    def test_istege_bagli_duzenli_yatirimlar(self):
+        talimat = {
+            "id": "t1",
+            "sembol": "THYAO",
+            "tutar": 1000,
+            "gun": 5,
+            "olusturma": "2026-03-01T09:00:00.000Z",
+            "sonDonem": None,
+        }
+        tamamlanmis = talimat | {"id": "t2", "sembol": "ASELS", "tutar": 2500.5, "gun": 28, "sonDonem": "2026-03"}
+        # Alan olmadan da kayıt kabul edilir.
+        self.assertEqual(self.yaz(0, veri()), {"surum": 1})
+        self.assertEqual(self.yaz(1, veri() | {"duzenliYatirimlar": [talimat, tamamlanmis]}), {"surum": 2})
+        self.assertEqual(self.oku()["veri"]["duzenliYatirimlar"], [talimat, tamamlanmis])
+        # En fazla 10 talimat kabul edilir.
+        self.hata(413, self.yaz, 2, veri() | {"duzenliYatirimlar": [talimat] * 11})
+        # Geçersiz gün, tutar ve diğer alanlar reddedilir.
+        for gecersiz in (
+            talimat | {"gun": 0},
+            talimat | {"gun": 29},
+            talimat | {"gun": 5.5},
+            talimat | {"gun": True},
+            talimat | {"tutar": 99},
+            talimat | {"tutar": 100001},
+            talimat | {"tutar": True},
+            talimat | {"tutar": "1000"},
+            talimat | {"tutar": float("nan")},
+            talimat | {"sembol": ""},
+            talimat | {"sembol": "A" * 13},
+            talimat | {"id": ""},
+            talimat | {"olusturma": ""},
+            talimat | {"olusturma": "dün"},
+            talimat | {"sonDonem": "2026-13"},
+            talimat | {"sonDonem": "2026-3"},
+        ):
+            self.hata(400, self.yaz, 2, veri() | {"duzenliYatirimlar": [gecersiz]})
+
     def test_bir_adres_sinirli_sayida_hesap_acabilir_ama_kaydetmeye_devam_eder(self):
         for i in range(3):
             self.yaz(0, veri(), f"{i:064x}")

@@ -26,6 +26,8 @@ const ALANLAR = {
   fiyatAlarmlari: 'bist_fiyat_alarmlari',
   // Adlandırılmış izleme listeleri hesap kaydında ayrı alanda saklanır.
   izlemeListeleri: 'bist_izleme_listeleri',
+  // Düzenli yatırım talimatları hesap kaydında ayrı alanda saklanır.
+  duzenliYatirimlar: 'bist_duzenli_yatirimlar',
 };
 const SUNUCU_ADLARI = new Set(Object.values(ALANLAR));
 // Tarayıcı, sayfa kapanırken süren istekleri ancak bu boyuta kadar tamamlar.

@@ -57,6 +57,7 @@ Terminal iki şekilde açılır:
 - Hacim ve teknik göstergeler: SMA, EMA, Bollinger, RSI, MACD
 - Hisse özeti, piyasa genişliği, en çok yükselen ve düşen hisseler
 - Fiyat alarmı: hisse hedef fiyata çıkınca veya inince uygulama içi bildirim; alarmlar kişisel hesapta da saklanır
+- Düzenli yatırım talimatı: seçilen hisse için her ayın belirlenen gününde (1-28) belirlenen tutarla nakit bakiyeden otomatik alım; talimatlar kişisel hesapta da saklanır
 - Endeks, döviz ve altın şeridi
 - Sanal alım-satım ve ağırlıklı ortalama maliyet
 - Portföy özeti, 1G'den 5Y'ye dönem kâr/zararı, dağılım grafiği

@@ -59,6 +59,17 @@ import { depo } from './depo';
 import { bildir, onayla } from './bildirim';
 import { alarmMesaji, alarmOlustur, gecerliAlarm, tetiklenenAlarmlar } from './alarm';
 import FiyatAlarmi from './FiyatAlarmi';
+// Düzenli yatırım talimatları mantığı ve arayüz bileşeni içe aktarılır.
+import {
+  donemAnahtari,
+  donemiIsaretle,
+  gecerliTalimat,
+  talimatEkle,
+  talimatHesabi,
+  talimatSil,
+  vadesiGelenler,
+} from './duzenliYatirim';
+import DuzenliYatirimTalimatlari from './DuzenliYatirimTalimatlari';
 // Adlandırılmış izleme listeleri için saf iş mantığı içe aktarılır.
 import { gecerliListe, listeOlustur, listeSil, listeYenidenAdlandir, sembolDegistir } from './izlemeListesi';
 // Grafik renkleri açık ve koyu temaya göre değişir.
@@ -331,6 +342,80 @@ const alarmlariDenetle = (alarmlarRef, setFiyatAlarmlari, gelenler) => {
   bildir(tetiklenen.map(a => alarmMesaji(a, fiyatlar[a.sembol])).join('\n'));
 };
 
+// Gelen güncel fiyatlarla vadesi gelen düzenli yatırım talimatlarını çalıştırır, alım veya atlama bildirir.
+const talimatlariDenetle = (
+  { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+  { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+  gelenler,
+) => {
+  if (!Array.isArray(gelenler) || gelenler.length === 0) return;
+  const simdi = new Date();
+  // Talimatlar kayıttan taze okunur ve işaretlenince hemen yazılır. Terminal iki sekmede açıksa
+  // ikinci sekme aynı ayın talimatını çalıştırılmış görür; aynı alım iki kez yapılmaz.
+  talimatlarRef.current = kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat);
+  const vadeliler = vadesiGelenler(talimatlarRef.current, simdi);
+  if (vadeliler.length === 0) return;
+
+  const gelenHarita = new Map(gelenler.map(h => [h.sembol, h]));
+  const donem = donemAnahtari(simdi);
+  let guncelTalimatlar = talimatlarRef.current;
+  let guncelPortfoy = portfoyRef.current;
+  let guncelIslemler = islemlerRef.current;
+  let guncelNakit = nakitRef.current;
+  const kullanilanIdler = new Set([...guncelIslemler, ...guncelNakit].map(k => k.id));
+  const benzersizZaman = () => {
+    let ms = simdi.getTime();
+    while (kullanilanIdler.has(ms)) ms += 1;
+    kullanilanIdler.add(ms);
+    return new Date(ms);
+  };
+
+  let talimatDegisti = false;
+  let alimYapildi = false;
+  const alimlar = [];
+  const bildirimler = [];
+
+  for (const talimat of vadeliler) {
+    const hisse = gelenHarita.get(talimat.sembol);
+    if (!hisse || !Number.isFinite(hisse.fiyat) || hisse.fiyat <= 0) continue;
+
+    const bakiye = bakiyeHesapla(guncelNakit);
+    const hesap = talimatHesabi(talimat, hisse.fiyat, bakiye);
+    guncelTalimatlar = donemiIsaretle(guncelTalimatlar, talimat.id, donem);
+    talimatDegisti = true;
+
+    if (hesap.hata) {
+      bildirimler.push(`Düzenli yatırım atlandı: ${talimat.sembol}, ${hesap.hata}`);
+      continue;
+    }
+
+    const islemZamani = benzersizZaman();
+    const kayit = islemKaydi('AL', talimat.sembol, hesap.lot, hisse.fiyat, islemZamani);
+    guncelPortfoy = alimUygula(guncelPortfoy, hisse, hesap.lot, hisse.fiyat);
+    guncelIslemler = [kayit, ...guncelIslemler];
+    const hareket = nakitHareketi('ALIM', -kayit.tutar, `Düzenli yatırım: ${talimat.sembol}`, islemZamani);
+    guncelNakit = [hareket, ...guncelNakit];
+    alimlar.push({ hisse, lot: hesap.lot, fiyat: hisse.fiyat, kayit, hareket });
+    alimYapildi = true;
+    bildirimler.push(`Düzenli yatırım: ${talimat.sembol} ${hesap.lot} lot alındı`);
+  }
+
+  if (!talimatDegisti) return;
+  talimatlarRef.current = guncelTalimatlar;
+  depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(guncelTalimatlar));
+  setDuzenliYatirimlar(guncelTalimatlar);
+  if (alimYapildi) {
+    portfoyRef.current = guncelPortfoy;
+    islemlerRef.current = guncelIslemler;
+    nakitRef.current = guncelNakit;
+    // Alımlar güncel duruma eklenir; aynı anda yapılan elle işlem varsa üzerine yazılmaz.
+    setPortfoy(onceki => alimlar.reduce((p, a) => alimUygula(p, a.hisse, a.lot, a.fiyat), onceki));
+    setIslemGecmisi(onceki => [...alimlar.map(a => a.kayit).reverse(), ...onceki]);
+    setNakitHareketleri(onceki => [...alimlar.map(a => a.hareket).reverse(), ...onceki]);
+  }
+  if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
+};
+
 function App({ hesapAdi = null }) {
   const koyuTema = useTemaAdi() === 'koyu';
   // Uygulama portföy sekmesiyle açılır.
@@ -407,11 +492,17 @@ function App({ hesapAdi = null }) {
 
   //Nakit hareketleri saklanır, bakiye bunlardan hesaplanır.
   const [nakitHareketleri, setNakitHareketleri] = useState(() => kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi));
+  // Zamanlayıcıdaki düzenli yatırım denetimi güncel portföy, işlem ve nakit kayıtlarını ref üzerinden okur.
+  const portfoyRef = useRef(portfoy);
+  const islemlerRef = useRef(islemGecmisi);
+  const nakitRef = useRef(nakitHareketleri);
   // Para yatırma alanı üst menüden açılır.
   const [paraPaneliAcik, setParaPaneliAcik] = useState(false);
   const nakitBakiye = bakiyeHesapla(nakitHareketleri);
 
   useEffect(() => {
+    // Nakit hareketleri değiştiğinde ref de güncellenir.
+    nakitRef.current = nakitHareketleri;
     depo.setItem('bist_nakit_hareketleri', JSON.stringify(nakitHareketleri));
   }, [nakitHareketleri]);
 
@@ -448,11 +539,15 @@ function App({ hesapAdi = null }) {
 
   // 2. Portföy state'i her değiştiğinde hafıza otomatik güncellenir.
   useEffect(() => {
+    // Portföy değiştiğinde düzenli yatırım denetimi için ref güncellenir.
+    portfoyRef.current = portfoy;
     depo.setItem('bist_portfoy', JSON.stringify(portfoy));
   }, [portfoy]);
   
   // 3. İşlem geçmişi state'i her değiştiğinde hafıza otomatik güncellenir.
   useEffect(() => {
+    // İşlem geçmişi değiştiğinde düzenli yatırım denetimi için ref güncellenir.
+    islemlerRef.current = islemGecmisi;
     depo.setItem('bist_islem_gecmisi', JSON.stringify(islemGecmisi));
   }, [islemGecmisi]);
 
@@ -471,6 +566,14 @@ function App({ hesapAdi = null }) {
     depo.setItem('bist_izleme_listeleri', JSON.stringify(izlemeListeleri));
   }, [izlemeListeleri]);
 
+  // Düzenli yatırım talimatları kayıt deposundan yüklenir, ref ile senkronize edilip kaydedilir.
+  const [duzenliYatirimlar, setDuzenliYatirimlar] = useState(() => kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat));
+  const talimatlarRef = useRef(duzenliYatirimlar);
+  useEffect(() => {
+    talimatlarRef.current = duzenliYatirimlar;
+    depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(duzenliYatirimlar));
+  }, [duzenliYatirimlar]);
+
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
   useEffect(() => {
@@ -482,6 +585,8 @@ function App({ hesapAdi = null }) {
       bist_fiyat_alarmlari: () => setFiyatAlarmlari(kayitliListeyiOku('bist_fiyat_alarmlari', gecerliAlarm)),
       // Diğer sekmede değişen izleme listeleri bu sekmeye eşitlenir.
       bist_izleme_listeleri: () => setIzlemeListeleri(kayitliListeyiOku('bist_izleme_listeleri', gecerliListe)),
+      // Diğer sekmede değişen düzenli yatırım talimatları bu sekmeye eşitlenir.
+      bist_duzenli_yatirimlar: () => setDuzenliYatirimlar(kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -512,6 +617,12 @@ function App({ hesapAdi = null }) {
         setSeciliHisse(onceki => onceki ?? data[0]);
         setPiyasaHatasi(false);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
+        // Piyasa fiyatları güncellendiğinde vadesi gelen düzenli yatırım talimatları denetlenir.
+        talimatlariDenetle(
+          { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+          { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+          data,
+        );
       })
       .catch(error => {
         console.error("Arka plan veri güncelleme hatası:", error);
@@ -533,7 +644,8 @@ function App({ hesapAdi = null }) {
   // Alarm kurulu ama endekste olmayan hisselerin fiyatı da sorulur, yoksa alarmları hiç çalışmazdı.
   // İzleme listelerindeki endeks dışı hisselerin fiyatları da çekilir.
   const izlemeSembolKayitlari = izlemeListeleri.flatMap(l => l.semboller.map(sembol => ({ sembol })));
-  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari], hisseler).join(',');
+  // Düzenli yatırım talimatlarındaki endeks dışı hisselerin fiyatları da sorgulanır.
+  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari, ...duzenliYatirimlar], hisseler).join(',');
   useEffect(() => {
     if (!endeksDisi) return;
     let iptal = false;
@@ -546,6 +658,12 @@ function App({ hesapAdi = null }) {
         if (iptal || !Array.isArray(data)) return;
         setEkHisseler(data);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
+        // Endeks dışı hisselerin fiyatları geldiğinde bekleyen düzenli yatırım talimatları denetlenir.
+        talimatlariDenetle(
+          { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+          { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+          data,
+        );
         setSonFiyatlar(onceki => ({ ...onceki, ...Object.fromEntries(data.map(h => [h.sembol, h.fiyat])) }));
       })
       .catch(error => {
@@ -606,6 +724,21 @@ function App({ hesapAdi = null }) {
     return true;
   };
   const alarmSil = (id) => setFiyatAlarmlari(onceki => onceki.filter(a => a.id !== id));
+
+  // Düzenli yatırım talimatı ekleme ve silme işleyicileri.
+  // Değişiklik kayda ve ref'e hemen yazılır; araya giren fiyat güncellemesi eski listeyle çalışmaz.
+  const talimatlariYaz = (liste) => {
+    talimatlarRef.current = liste;
+    depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(liste));
+    setDuzenliYatirimlar(liste);
+  };
+  const duzenliTalimatEkle = (girdi) => {
+    const sonuc = talimatEkle(talimatlarRef.current, girdi);
+    if (!Array.isArray(sonuc)) return sonuc;
+    talimatlariYaz(sonuc);
+    return { tamam: true };
+  };
+  const duzenliTalimatSil = (id) => talimatlariYaz(talimatSil(talimatlarRef.current, id));
 
   // İzleme listesi oluşturma, yeniden adlandırma, silme ve sembol ekle/çıkar işlemleri.
   const izlemeListesiOlustur = (ad) => {
@@ -1134,6 +1267,14 @@ function App({ hesapAdi = null }) {
                 </div>
               )}
               {seciliHisse && <FiyatAlarmi sembol={seciliHisse.sembol} alarmlar={fiyatAlarmlari} ekle={alarmEkle} sil={alarmSil} />}
+              {/* Düzenli yatırım talimatı yönetimi fiyat alarmı panelinin altında gösterilir. */}
+              <DuzenliYatirimTalimatlari
+                hisseler={tumHisseler}
+                seciliSembol={seciliHisse?.sembol ?? ''}
+                talimatlar={duzenliYatirimlar}
+                ekle={duzenliTalimatEkle}
+                sil={duzenliTalimatSil}
+              />
               {seciliGuncel && <HisseOzeti hisse={seciliGuncel} fiyat={seciliFiyat} />}
               {hisseler.length > 0 && (
                 <>

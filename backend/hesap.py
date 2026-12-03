@@ -12,6 +12,8 @@
 # yazma reddedilir (409) ve güncel kayıt döner. Böylece eski bilgiyle kalan sekme yenisinin yazdığını silemez.
 import hashlib
 import json
+# Düzenli yatırım tutarlarının sonlu sayı kontrolü için math modülü içe aktarılır.
+import math
 import os
 import re
 import sqlite3
@@ -26,6 +28,10 @@ from pydantic import BaseModel, Field
 import koruma
 
 ANAHTAR_BICIMI = re.compile(r"[0-9a-f]{64}")
+# Düzenli yatırım sonDonem alanı için YYYY-AA biçim kuralı.
+DONEM_BICIMI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+# Talimatın oluşturulma anı tarayıcının toISOString biçimindedir; terminal başka biçimi okumaz.
+ISO_ZAMAN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z")
 VERI_SINIRI = 200 * 1024  # bayt
 HESAP_SINIRI = 5000
 # Bir adres saatte bu kadar yeni hesap açabilir. Var olan hesabın kaydedilmesi buna girmez.
@@ -36,7 +42,8 @@ KAYIT_LISTELERI = {"portfoy": 500, "islemGecmisi": koruma.ISLEM_SINIRI, "nakitHa
 METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 * koruma.ISLEM_SINIRI}
 # Sonradan eklenen alanlar. Kayıtta bulunmayabilir; böylece güncellemeden önce açılmış sekmeler kaydetmeye devam eder.
 # İzleme listeleri isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
-ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10}
+# Düzenli yatırım talimatları isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
+ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -163,6 +170,27 @@ def veri_denetle(veri: dict[str, Any]) -> None:
                 raise HTTPException(400, "izlemeListeleri semboller alanı geçersiz")
             if len(semboller) > 100:
                 raise HTTPException(413, "Bir izleme listesi en fazla 100 sembol içerebilir")
+    # Düzenli yatırım talimatlarının id, sembol, tutar, gün, oluşturma ve son dönem alanlarını doğrular.
+    if "duzenliYatirimlar" in veri:
+        for kayit in veri["duzenliYatirimlar"]:
+            talimat_id = kayit.get("id")
+            sembol = kayit.get("sembol")
+            tutar = kayit.get("tutar")
+            gun = kayit.get("gun")
+            olusturma = kayit.get("olusturma")
+            son_donem = kayit.get("sonDonem")
+            if not isinstance(talimat_id, str) or not talimat_id:
+                raise HTTPException(400, "duzenliYatirimlar id alanı geçersiz")
+            if not isinstance(sembol, str) or not sembol.strip() or len(sembol) > 12:
+                raise HTTPException(400, "duzenliYatirimlar sembol alanı geçersiz")
+            if isinstance(tutar, bool) or not isinstance(tutar, (int, float)) or not math.isfinite(tutar) or not (100 <= tutar <= 100000):
+                raise HTTPException(400, "duzenliYatirimlar tutar alanı geçersiz")
+            if isinstance(gun, bool) or not isinstance(gun, int) or not (1 <= gun <= 28):
+                raise HTTPException(400, "duzenliYatirimlar gun alanı geçersiz")
+            if not isinstance(olusturma, str) or not ISO_ZAMAN.fullmatch(olusturma):
+                raise HTTPException(400, "duzenliYatirimlar olusturma alanı geçersiz")
+            if son_donem is not None and (not isinstance(son_donem, str) or not DONEM_BICIMI.fullmatch(son_donem)):
+                raise HTTPException(400, "duzenliYatirimlar sonDonem alanı geçersiz")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())
