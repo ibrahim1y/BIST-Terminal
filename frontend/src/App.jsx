@@ -59,6 +59,8 @@ import { depo } from './depo';
 import { bildir, onayla } from './bildirim';
 import { alarmMesaji, alarmOlustur, gecerliAlarm, tetiklenenAlarmlar } from './alarm';
 import FiyatAlarmi from './FiyatAlarmi';
+// Adlandırılmış izleme listeleri için saf iş mantığı içe aktarılır.
+import { gecerliListe, listeOlustur, listeSil, listeYenidenAdlandir, sembolDegistir } from './izlemeListesi';
 // Grafik renkleri açık ve koyu temaya göre değişir.
 import { temaDegistir, useTema, useTemaAdi } from './tema';
 import HisseListesi from './HisseListesi';
@@ -463,6 +465,12 @@ function App({ hesapAdi = null }) {
     depo.setItem('bist_fiyat_alarmlari', JSON.stringify(fiyatAlarmlari));
   }, [fiyatAlarmlari]);
 
+  // Adlandırılmış izleme listeleri kayıt deposundan yüklenir ve her değişiklikte kaydedilir.
+  const [izlemeListeleri, setIzlemeListeleri] = useState(() => kayitliListeyiOku('bist_izleme_listeleri', gecerliListe));
+  useEffect(() => {
+    depo.setItem('bist_izleme_listeleri', JSON.stringify(izlemeListeleri));
+  }, [izlemeListeleri]);
+
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
   useEffect(() => {
@@ -472,6 +480,8 @@ function App({ hesapAdi = null }) {
       bist_nakit_hareketleri: () => setNakitHareketleri(kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi)),
       bist_bolunmeler: () => setUygulananBolunmeler(kayitliListeyiOku('bist_bolunmeler', s => typeof s === 'string')),
       bist_fiyat_alarmlari: () => setFiyatAlarmlari(kayitliListeyiOku('bist_fiyat_alarmlari', gecerliAlarm)),
+      // Diğer sekmede değişen izleme listeleri bu sekmeye eşitlenir.
+      bist_izleme_listeleri: () => setIzlemeListeleri(kayitliListeyiOku('bist_izleme_listeleri', gecerliListe)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -521,7 +531,9 @@ function App({ hesapAdi = null }) {
   // Endeksten çıkan ama portföyde duran hisseler piyasa listesinde gelmez.
   // Bu hisseler her piyasa güncellemesinden sonra ayrıca sorulur, fiyatları ve satış bilgileri güncel kalır.
   // Alarm kurulu ama endekste olmayan hisselerin fiyatı da sorulur, yoksa alarmları hiç çalışmazdı.
-  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari], hisseler).join(',');
+  // İzleme listelerindeki endeks dışı hisselerin fiyatları da çekilir.
+  const izlemeSembolKayitlari = izlemeListeleri.flatMap(l => l.semboller.map(sembol => ({ sembol })));
+  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari], hisseler).join(',');
   useEffect(() => {
     if (!endeksDisi) return;
     let iptal = false;
@@ -594,6 +606,32 @@ function App({ hesapAdi = null }) {
     return true;
   };
   const alarmSil = (id) => setFiyatAlarmlari(onceki => onceki.filter(a => a.id !== id));
+
+  // İzleme listesi oluşturma, yeniden adlandırma, silme ve sembol ekle/çıkar işlemleri.
+  const izlemeListesiOlustur = (ad) => {
+    const sonuc = listeOlustur(izlemeListeleri, ad);
+    if (!Array.isArray(sonuc)) return sonuc;
+    setIzlemeListeleri(sonuc);
+    return { liste: sonuc[sonuc.length - 1] };
+  };
+  const izlemeListesiYenidenAdlandir = (id, yeniAd) => {
+    const sonuc = listeYenidenAdlandir(izlemeListeleri, id, yeniAd);
+    if (!Array.isArray(sonuc)) return sonuc;
+    setIzlemeListeleri(sonuc);
+    return { tamam: true };
+  };
+  const izlemeListesiSil = (id) => {
+    const sonuc = listeSil(izlemeListeleri, id);
+    if (!Array.isArray(sonuc)) return sonuc;
+    setIzlemeListeleri(sonuc);
+    return { tamam: true };
+  };
+  const izlemeListesiSembolDegistir = (id, sembol) => {
+    const sonuc = sembolDegistir(izlemeListeleri, id, sembol);
+    if (!Array.isArray(sonuc)) return sonuc;
+    setIzlemeListeleri(sonuc);
+    return { tamam: true };
+  };
 
   useEffect(() => {
     if (seciliHisse) {
@@ -930,14 +968,21 @@ function App({ hesapAdi = null }) {
           // Orta genişlikte liste solda sabit durur, grafik ve al/sat sağda alt alta. Telefonda liste grafiğin hemen altına gelir.
           <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)_330px] xl:h-[calc(100vh-11rem)] xl:min-h-[640px]">
             <section className="@container order-2 lg:order-none lg:row-span-2 xl:row-span-1 min-w-0 bg-yuzey rounded-3xl flex flex-col h-[60vh] lg:h-[calc(100vh-6rem)] lg:sticky lg:top-20 lg:self-start xl:static xl:h-auto xl:self-auto xl:min-h-0 overflow-hidden">
+              {/* İzleme listeleri ve endeks dışı hisseler HisseListesi bileşenine aktarılır. */}
               <HisseListesi
                 hisseler={hisseler}
+                ekHisseler={ekHisseler}
                 aramaMetni={aramaMetni}
                 setAramaMetni={setAramaMetni}
                 seciliSembol={seciliHisse?.sembol}
                 hisseSec={listedenSec}
                 favoriler={favoriler}
                 favoriDegistir={favoriDegistir}
+                izlemeListeleri={izlemeListeleri}
+                izlemeListesiOlustur={izlemeListesiOlustur}
+                izlemeListesiYenidenAdlandir={izlemeListesiYenidenAdlandir}
+                izlemeListesiSil={izlemeListesiSil}
+                izlemeListesiSembolDegistir={izlemeListesiSembolDegistir}
                 seciliDegisim={{ deger: seciliDonemDegisimi, ad: seciliDonemAdi }}
                 piyasaHatasi={piyasaHatasi}
               />

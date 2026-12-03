@@ -52,6 +52,7 @@ Terminal iki şekilde açılır:
 ## Özellikler
 
 - Hisse listesi, arama, favoriler, yükselen ve düşen sekmeleri, mini grafikler
+- İzleme listeleri: birden çok adlı izleme listesi oluşturma, düzenleme ve hisse ekleme/çıkarma; kişisel hesapta da saklanır
 - Mum ve çizgi hisse grafikleri, 1G'den 5Y'ye dönem seçimi, tam ekran
 - Hacim ve teknik göstergeler: SMA, EMA, Bollinger, RSI, MACD
 - Hisse özeti, piyasa genişliği, en çok yükselen ve düşen hisseler

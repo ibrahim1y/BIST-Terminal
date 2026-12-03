@@ -35,7 +35,8 @@ SAATLIK_YENI_HESAP = 20
 KAYIT_LISTELERI = {"portfoy": 500, "islemGecmisi": koruma.ISLEM_SINIRI, "nakitHareketleri": 2 * koruma.ISLEM_SINIRI}
 METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 * koruma.ISLEM_SINIRI}
 # Sonradan eklenen alanlar. Kayıtta bulunmayabilir; böylece güncellemeden önce açılmış sekmeler kaydetmeye devam eder.
-ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50}
+# İzleme listeleri isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
+ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -150,6 +151,18 @@ def veri_denetle(veri: dict[str, Any]) -> None:
                 raise HTTPException(400, f"{ad} alanı geçersiz")
             if len(liste) > sinir:
                 raise HTTPException(413, f"{ad} en fazla {sinir} kayıt içerebilir")
+    # İzleme listelerinin id, ad (en fazla 30 karakter) ve semboller (en fazla 100 metin) alanlarını doğrular.
+    if "izlemeListeleri" in veri:
+        for kayit in veri["izlemeListeleri"]:
+            liste_id, ad, semboller = kayit.get("id"), kayit.get("ad"), kayit.get("semboller")
+            if not isinstance(liste_id, str) or not liste_id:
+                raise HTTPException(400, "izlemeListeleri id alanı geçersiz")
+            if not isinstance(ad, str) or len(ad) > 30 or not ad.strip():
+                raise HTTPException(400, "izlemeListeleri ad alanı geçersiz")
+            if not isinstance(semboller, list) or not all(isinstance(s, str) for s in semboller):
+                raise HTTPException(400, "izlemeListeleri semboller alanı geçersiz")
+            if len(semboller) > 100:
+                raise HTTPException(413, "Bir izleme listesi en fazla 100 sembol içerebilir")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())
