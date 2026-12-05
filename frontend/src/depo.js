@@ -13,6 +13,10 @@ export const depo = {
   kisiselMi: () => secili !== null,
   // Bekleyen değişiklikler kalıcı olunca TAMAM döner. Tarayıcı kaydı zaten anında kalıcıdır.
   kaydet: (zorla = false) => (secili ? secili.kaydet(zorla) : Promise.resolve('TAMAM')),
+  // Düzenli yatırımın bu ayki işini (ALIM veya TALEP) üstlenir. Tarayıcı kaydında tek sekme kilidi
+  // yeterlidir, hep true döner. Kişisel hesapta sunucuya sorulur: true üstlenildi, false başka sekme yaptı,
+  // null sunucuya ulaşılamadı (iş sonraki denemeye kalır).
+  donemAl: (talimat, donem, tur) => (secili ? secili.donemAl(talimat, donem, tur) : Promise.resolve(true)),
 };
 
 // Sunucuda saklanan alanlar ve tarayıcıdaki adları. Son fiyatlar piyasadan yenilendiği için sunucuya gönderilmez.
@@ -166,5 +170,22 @@ export const sunucuDeposu = (anahtar, { getir = (...p) => fetch(...p), gecikme =
     },
     anlik: () => anlik,
     kaybiGordum: () => bildir({ kayipVar: false }),
+    // Talimat dönemini sunucuda üstlenir.
+    donemAl: async (talimat, donem, tur) => {
+      try {
+        const yanit = await getir('/api/hesap/donem', {
+          method: 'POST',
+          headers: { 'X-Yatirim-Anahtari': anahtar, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ talimat, donem, tur }),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(sure),
+        });
+        if (!yanit.ok) return null;
+        const { alindi } = await yanit.json();
+        return typeof alindi === 'boolean' ? alindi : null;
+      } catch {
+        return null;
+      }
+    },
   };
 };

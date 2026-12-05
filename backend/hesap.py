@@ -47,6 +47,15 @@ ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "du
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
+# Düzenli yatırım talimatının bir ayda yapılan alımı ve bankadan para talebi. Hesap iki sekmede açıksa
+# her sekme kaydın kendi kopyasını tutar; aynı ayın işini önce hangi sekme alırsa o yapar, öteki atlar.
+DONEM_TABLOSU = ("CREATE TABLE IF NOT EXISTS talimat_donemleri ("
+                 " ozet TEXT NOT NULL, talimat TEXT NOT NULL, donem TEXT NOT NULL, tur TEXT NOT NULL, zaman BIGINT NOT NULL,"
+                 " PRIMARY KEY (ozet, talimat, donem, tur))")
+TALIMAT_KIMLIGI = re.compile(r"[0-9A-Za-z.\-]{1,64}")
+DONEM_ISLERI = ("ALIM", "TALEP")
+# Bir hesabın bir ayda alabileceği iş sayısı; en fazla 10 talimat, her biri alım ve talep.
+AYLIK_DONEM_SINIRI = 40
 
 
 class DepoHatasi(RuntimeError):
@@ -85,6 +94,16 @@ class Depo:
             " ON CONFLICT (ozet) DO NOTHING RETURNING surum", (ozet, metin, simdi))
         return satirlar[0][0] if satirlar else None
 
+    # İşi ilk alan True alır; aynı iş daha önce alındıysa False döner. Ekleme tek sorguda yapıldığı için
+    # iki sekme aynı anda sorsa da yalnızca biri alır.
+    def donem_al(self, ozet: str, talimat: str, donem: str, tur: str) -> bool:
+        alinan = self._calistir("SELECT COUNT(*) FROM talimat_donemleri WHERE ozet = ? AND donem = ?", (ozet, donem))[0][0]
+        if alinan >= AYLIK_DONEM_SINIRI:
+            raise HTTPException(429, "Bu ay için çok fazla talimat işi kaydedildi")
+        return bool(self._calistir(
+            "INSERT INTO talimat_donemleri (ozet, talimat, donem, tur, zaman) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT DO NOTHING RETURNING talimat", (ozet, talimat, donem, tur, int(time.time()))))
+
 
 class SqliteDepo(Depo):
     tur = "yerel"
@@ -94,6 +113,8 @@ class SqliteDepo(Depo):
         self.db = sqlite3.connect(yol, check_same_thread=False)
         with self.db:
             self.db.execute(TABLO)
+            # Talimat dönemleri tablosu.
+            self.db.execute(DONEM_TABLOSU)
 
     def _calistir(self, sorgu: str, parametreler: tuple = ()) -> list[tuple]:
         with self._kilit, self.db:
@@ -117,6 +138,8 @@ class PostgresDepo(Depo):
             # Hazırlanmış sorgular kapalı; Neon'un bağlantı havuzu (PgBouncer) adresiyle de sorunsuz çalışsın.
             self._baglanti = self._psycopg.connect(self._adres, autocommit=True, connect_timeout=15, prepare_threshold=None)
             self._baglanti.execute(TABLO)
+            # Talimat dönemleri tablosu.
+            self._baglanti.execute(DONEM_TABLOSU)
         return self._baglanti
 
     def _calistir(self, sorgu: str, parametreler: tuple = ()) -> list[tuple]:
@@ -209,6 +232,13 @@ def veri_denetle(veri: dict[str, Any]) -> None:
         raise HTTPException(413, "Hesap kaydı çok büyük")
 
 
+# Düzenli yatırım talimatının bu ayki alımını veya para talebini üstlenme isteği.
+class DonemIstegi(BaseModel):
+    talimat: str = Field(min_length=1, max_length=64)
+    donem: str = Field(min_length=7, max_length=7)
+    tur: str = Field(min_length=4, max_length=5)
+
+
 class HesapKaydi(BaseModel):
     surum: int = Field(ge=0, le=2**53)
     veri: dict[str, Any]
@@ -273,3 +303,21 @@ def put_hesap(kayit: HesapKaydi, request: Request, x_yatirim_anahtari: str = Hea
     surum, veri = guncel or (0, None)
     return JSONResponse(status_code=409, content={"detail": "Hesap başka bir yerde değişti", "surum": surum, "veri": veri},
                         headers={"Cache-Control": "no-store"})
+
+# Yalnızca kayıtlı hesap ve yalnızca içinde bulunulan aya yakın dönemler için iş alınabilir.
+@router.post("/api/hesap/donem")
+def post_donem(istek: DonemIstegi, x_yatirim_anahtari: str = Header("")):
+    ozet = anahtar_ozeti(x_yatirim_anahtari)
+    # Dönem tarayıcının yerel saatine göre hesaplandığı için ay başında sunucunun ayından bir ay ileride olabilir.
+    simdi = time.gmtime()
+    ay = simdi.tm_year * 12 + simdi.tm_mon - 1
+    gecerli = {f"{a // 12:04d}-{a % 12 + 1:02d}" for a in (ay - 1, ay, ay + 1)}
+    if not TALIMAT_KIMLIGI.fullmatch(istek.talimat) or istek.donem not in gecerli or istek.tur not in DONEM_ISLERI:
+        raise HTTPException(400, "Talimat dönemi isteği geçersiz")
+    hedef = acik_depo()
+    try:
+        if hedef.oku(ozet) is None:
+            raise HTTPException(404, "Hesap bulunamadı")
+        return {"alindi": hedef.donem_al(ozet, istek.talimat, istek.donem, istek.tur)}
+    except DepoHatasi as hata:
+        raise depo_hatasi(hata) from None

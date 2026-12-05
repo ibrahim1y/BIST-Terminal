@@ -369,7 +369,8 @@ const talimatlariDenetle = (
   if (!Array.isArray(gelenler) || gelenler.length === 0) return;
 
   // İki sekmede aynı anda çift alımı önlemek için denetim gövdesi kilit içinde çalışacak şekilde ayrılır.
-  const calistir = () => {
+  // Kişisel hesapta her alım ve para talebi önce sunucuda üstlenildiği için gövde asenkrondur.
+  const calistir = async () => {
     const simdi = new Date();
     // Talimatlar kayıttan taze okunur ve işaretlenince hemen yazılır. Terminal iki sekmede açıksa
     // ikinci sekme aynı ayın talimatını çalıştırılmış görür; aynı alım iki kez yapılmaz.
@@ -412,6 +413,15 @@ const talimatlariDenetle = (
         const ayir = () => { ayrilanNakit += Math.min(bakiye, Math.floor(talimat.tutar / hisse.fiyat) * hisse.fiyat); };
         if (talepGerekliMi(talimat, hesap, bankayaBagliMi(), donem)) {
           const tutarKurus = eksikTutarKurus(talimat, hisse.fiyat, bakiye);
+          // Talep başka sekmede gönderildiyse burada gönderilmez, para beklenir.
+          const talepSahibi = tutarKurus > 0 ? await depo.donemAl(talimat.id, donem, 'TALEP') : true;
+          if (talepSahibi === null) continue;
+          if (talepSahibi === false) {
+            guncelTalimatlar = talebiIsaretle(guncelTalimatlar, talimat.id, donem, simdiMs);
+            talimatDegisti = true;
+            ayir();
+            continue;
+          }
           if (tutarKurus > 0 && bankayaGonder(paraTalebiMesaji(crypto.randomUUID(), {
             tutarKurus,
             aciklama: `Düzenli yatırım: ${talimat.sembol}`,
@@ -433,6 +443,18 @@ const talimatlariDenetle = (
           }
         } else if (talepBekleniyorMu(talimat, donem, simdiMs)) {
           ayir();
+          continue;
+        }
+      }
+
+      // Bu ayın alımı başka sekmede yapıldıysa burada yapılmaz; sunucuya ulaşılamazsa sonraki fiyatta
+      // yeniden denenir.
+      if (!hesap.hata) {
+        const alimSahibi = await depo.donemAl(talimat.id, donem, 'ALIM');
+        if (alimSahibi === null) continue;
+        if (alimSahibi === false) {
+          guncelTalimatlar = donemiIsaretle(guncelTalimatlar, talimat.id, donem);
+          talimatDegisti = true;
           continue;
         }
       }

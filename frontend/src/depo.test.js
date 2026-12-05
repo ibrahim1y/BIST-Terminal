@@ -219,3 +219,31 @@ describe('sunucuDeposu', () => {
     expect(sunucuda()).toEqual([9]);
   });
 });
+
+// Talimat dönemi kişisel hesapta sunucuya sorulur; ulaşılamazsa null döner.
+describe('donemAl', () => {
+  afterEach(() => depoSec(null));
+
+  it('tarayıcı kaydında her zaman üstlenir', async () => {
+    depoSec(null);
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(true);
+  });
+
+  it('sunucunun yanıtını döner, hata ve bozuk yanıtta null döner', async () => {
+    const yanitlar = [
+      { ok: true, json: async () => ({ alindi: true }) },
+      { ok: true, json: async () => ({ alindi: false }) },
+      { ok: false, json: async () => ({}) },
+      { ok: true, json: async () => ({ alindi: 'evet' }) },
+    ];
+    const getir = vi.fn(async () => yanitlar.shift());
+    depoSec(sunucuDeposu('a'.repeat(64), { getir }));
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(true);
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(false);
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(null);
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(null);
+    getir.mockRejectedValueOnce(new Error('ağ'));
+    expect(await depo.donemAl('t', '2026-12', 'ALIM')).toBe(null);
+    expect(JSON.parse(getir.mock.calls[0][1].body)).toEqual({ talimat: 't', donem: '2026-12', tur: 'ALIM' });
+  });
+});

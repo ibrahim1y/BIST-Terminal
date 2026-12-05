@@ -82,6 +82,22 @@ class HesapTestleri(unittest.TestCase):
             i.join()
         self.assertEqual(sorted(sonuclar, key=str), [2] + [None] * 7)
 
+    # Aynı ayın alımını yalnızca ilk soran alır; başka hesap ve başka iş türü birbirini etkilemez.
+    def test_talimat_donemi_bir_kez_alinir(self):
+        import time as zaman
+        donem = zaman.strftime("%Y-%m", zaman.gmtime())
+        istek = lambda tur="ALIM": hesap.DonemIstegi(talimat="1764000000000-THYAO-5", donem=donem, tur=tur)  # noqa: E731
+        self.assertEqual(self.hata(404, hesap.post_donem, istek(), A), "Hesap bulunamadı")
+        self.yaz(0, veri())
+        self.assertEqual(hesap.post_donem(istek(), A), {"alindi": True})
+        self.assertEqual(hesap.post_donem(istek(), A), {"alindi": False})
+        self.assertEqual(hesap.post_donem(istek("TALEP"), A), {"alindi": True})
+        self.yaz(0, veri(), anahtar=B)
+        self.assertEqual(hesap.post_donem(istek(), B), {"alindi": True})
+        self.hata(400, hesap.post_donem, hesap.DonemIstegi(talimat="x", donem="1999-01", tur="ALIM"), A)
+        self.hata(400, hesap.post_donem, hesap.DonemIstegi(talimat="x", donem=donem, tur="SATIM"), A)
+        self.hata(400, hesap.post_donem, hesap.DonemIstegi(talimat="<b>", donem=donem, tur="ALIM"), A)
+
     def test_gecersiz_anahtar(self):
         for anahtar in ("", "a" * 63, "A" * 64, "g" * 64, "a" * 64 + "\n"):
             self.hata(401, self.oku, anahtar)
