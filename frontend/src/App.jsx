@@ -655,7 +655,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   //Sonuç hangi hisse ve döneme aitse onunla tutulur; grafik türü ve dönem seçimi eklendi.
   const [grafikSonucu, setGrafikSonucu] = useState({ sembol: null, donem: null, veri: [] });
   const [grafikTipi, setGrafikTipi] = useState('mum');
-  const [grafikDonemi, setGrafikDonemi] = useState('3a');
+  // Hisse grafiği varsayılan olarak 1G (gün içi) dönemiyle açılır.
+  const [grafikDonemi, setGrafikDonemi] = useState('1g');
   // Hisse grafiğinde açık göstergeler ve tarayıcıda saklanan favori hisseler.
   const [grafikGostergeleri, setGrafikGostergeleri] = useState(['sma20', 'hacim']);
   // Hisse grafiği tam ekran açılabilir. Tarayıcı izin verirse pencere de tam ekrana geçer, vermezse grafik sayfayı kaplar.
@@ -680,7 +681,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   });
   const favoriDegistir = (sembol) => setFavoriler(onceki => (onceki.includes(sembol) ? onceki.filter(s => s !== sembol) : [...onceki, sembol]));
   // Portföy grafiğinin dönemi ve verisi, hisse grafiğinden ayrı tutulmalı.
-  const [portfoyDonemi, setPortfoyDonemi] = useState('3a');
+  // Portföy grafiği de varsayılan olarak 1G ile açılır.
+  const [portfoyDonemi, setPortfoyDonemi] = useState('1g');
   // Sonuç ait olduğu hisselerle ve dönemle tutulur, dönem değişince eski seri gösterilmez.
   const [portfoyGrafikSonucu, setPortfoyGrafikSonucu] = useState({ semboller: null, anahtar: null, veri: null });
   // 5Y dışındaki dönemler gün içi sıklıkta ayrı ayrı çekilir, 5Y günlük geçmişten kesilir.
