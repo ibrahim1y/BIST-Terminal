@@ -43,7 +43,8 @@ METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 
 # Sonradan eklenen alanlar. Kayıtta bulunmayabilir; böylece güncellemeden önce açılmış sekmeler kaydetmeye devam eder.
 # İzleme listeleri isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
 # Düzenli yatırım talimatları isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
-ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10}
+# Bekleyen alım-satım emirleri (limit ve stop) en fazla 30 kayıt.
+ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10, "emirler": 30}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -53,7 +54,9 @@ DONEM_TABLOSU = ("CREATE TABLE IF NOT EXISTS talimat_donemleri ("
                  " ozet TEXT NOT NULL, talimat TEXT NOT NULL, donem TEXT NOT NULL, tur TEXT NOT NULL, zaman BIGINT NOT NULL,"
                  " PRIMARY KEY (ozet, talimat, donem, tur))")
 TALIMAT_KIMLIGI = re.compile(r"[0-9A-Za-z.\-]{1,64}")
-DONEM_ISLERI = ("ALIM", "TALEP")
+# EMIR, bekleyen emrin gerçekleşmesini üstlenir; aynı emir iki sekmede iki kez gerçekleşmez.
+DONEM_ISLERI = ("ALIM", "TALEP", "EMIR")
+EMIR_TURLERI = ("LIMIT_AL", "LIMIT_SAT", "STOP_SAT")
 # Bir hesabın bir ayda alabileceği iş sayısı; en fazla 10 talimat, her biri alım ve talep.
 AYLIK_DONEM_SINIRI = 40
 
@@ -223,6 +226,23 @@ def veri_denetle(veri: dict[str, Any]) -> None:
                 isinstance(talep_zamani, bool) or not isinstance(talep_zamani, (int, float)) or not math.isfinite(talep_zamani) or talep_zamani < 0
             ):
                 raise HTTPException(400, "duzenliYatirimlar talepZamani alanı geçersiz")
+    # Bekleyen emirlerin id, sembol, tür, hedef fiyat, lot ve zaman alanlarını doğrular.
+    for kayit in veri.get("emirler", []):
+        emir_id, sembol, tur = kayit.get("id"), kayit.get("sembol"), kayit.get("tur")
+        hedef, lot = kayit.get("hedef"), kayit.get("lot")
+        if not isinstance(emir_id, str) or not TALIMAT_KIMLIGI.fullmatch(emir_id):
+            raise HTTPException(400, "emirler id alanı geçersiz")
+        if not isinstance(sembol, str) or not sembol.strip() or len(sembol) > 12:
+            raise HTTPException(400, "emirler sembol alanı geçersiz")
+        if tur not in EMIR_TURLERI:
+            raise HTTPException(400, "emirler tur alanı geçersiz")
+        if isinstance(hedef, bool) or not isinstance(hedef, (int, float)) or not math.isfinite(hedef) or not (0 < hedef <= 1_000_000):
+            raise HTTPException(400, "emirler hedef alanı geçersiz")
+        if isinstance(lot, bool) or not isinstance(lot, int) or not (1 <= lot <= 10_000_000):
+            raise HTTPException(400, "emirler lot alanı geçersiz")
+        for alan in ("olusturma", "sonGecerlilik"):
+            if not isinstance(kayit.get(alan), str) or not ISO_ZAMAN.fullmatch(kayit[alan]):
+                raise HTTPException(400, f"emirler {alan} alanı geçersiz")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())

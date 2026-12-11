@@ -183,6 +183,25 @@ class HesapTestleri(unittest.TestCase):
         ):
             self.hata(400, self.yaz, 2, veri() | {"duzenliYatirimlar": [gecersiz]})
 
+    # Bekleyen emirler isteğe bağlı alandır; alanları ve sayısı doğrulanır.
+    def test_istege_bagli_emirler(self):
+        emir = {"id": "1764000000000-THYAO-LA", "sembol": "THYAO", "tur": "LIMIT_AL", "hedef": 280.5, "lot": 10,
+                "olusturma": "2026-03-01T09:00:00.000Z", "sonGecerlilik": "2026-03-31T09:00:00.000Z"}
+        stop = emir | {"id": "e2", "tur": "STOP_SAT", "hedef": 250}
+        self.assertEqual(self.yaz(0, veri() | {"emirler": [emir, stop]}), {"surum": 1})
+        self.assertEqual(self.oku()["veri"]["emirler"], [emir, stop])
+        self.hata(413, self.yaz, 1, veri() | {"emirler": [emir] * 31})
+        for gecersiz in (emir | {"tur": "PIYASA"}, emir | {"hedef": 0}, emir | {"hedef": True}, emir | {"hedef": float("inf")},
+                         emir | {"lot": 0}, emir | {"lot": 1.5}, emir | {"lot": True}, emir | {"id": "<b>"}, emir | {"sembol": ""},
+                         emir | {"olusturma": "dün"}, {k: v for k, v in emir.items() if k != "sonGecerlilik"}):
+            self.hata(400, self.yaz, 1, veri() | {"emirler": [gecersiz]})
+        # Emrin gerçekleşmesi de bir kez üstlenilir.
+        import time as zaman
+        donem = zaman.strftime("%Y-%m", zaman.gmtime())
+        istek = hesap.DonemIstegi(talimat=emir["id"], donem=donem, tur="EMIR")
+        self.assertEqual(hesap.post_donem(istek, A), {"alindi": True})
+        self.assertEqual(hesap.post_donem(istek, A), {"alindi": False})
+
     def test_bir_adres_sinirli_sayida_hesap_acabilir_ama_kaydetmeye_devam_eder(self):
         for i in range(3):
             self.yaz(0, veri(), f"{i:064x}")

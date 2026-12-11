@@ -61,6 +61,15 @@ import { depo } from './depo';
 import { bildir, onayla } from './bildirim';
 import { alarmMesaji, alarmOlustur, gecerliAlarm, tetiklenenAlarmlar } from './alarm';
 import FiyatAlarmi from './FiyatAlarmi';
+// Bekleyen limit ve stop emirleri mantığı ve panel bileşeni içe aktarılır.
+import {
+  emirMesaji,
+  emirOlustur,
+  gecerliEmir,
+  suresiDolanlar,
+  tetiklenenEmirler,
+} from './emir';
+import EmirPaneli from './EmirPaneli';
 // Düzenli yatırım talimatları mantığı ve arayüz bileşeni içe aktarılır.
 // Nakit yetersizliğinde bankadan para talebi için yardımcı fonksiyonlar içe aktarılır.
 import {
@@ -358,6 +367,122 @@ const alarmlariDenetle = (alarmlarRef, setFiyatAlarmlari, gelenler) => {
       yon: alarm.yon,
     }));
   }
+};
+// Gelen güncel fiyatlarla süresi dolan ve tetiklenen bekleyen emirleri denetler.
+const emirleriDenetle = (
+  { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+  { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+  gelenler,
+) => {
+  if (!Array.isArray(gelenler) || gelenler.length === 0) return;
+
+  const calistir = async () => {
+    const simdi = new Date();
+    emirlerRef.current = kayitliListeyiOku('bist_emirler', gecerliEmir);
+    if (emirlerRef.current.length === 0) return;
+
+    const dolanlar = suresiDolanlar(emirlerRef.current, simdi);
+    const dolanIdler = new Set(dolanlar.map(e => e.id));
+    const aktifEmirler = emirlerRef.current.filter(e => !dolanIdler.has(e.id));
+
+    const gelenHarita = new Map(gelenler.map(h => [h.sembol, h]));
+    const fiyatlar = Object.fromEntries(gelenler.map(h => [h.sembol, h.fiyat]));
+    const tetiklenen = tetiklenenEmirler(aktifEmirler, fiyatlar);
+    if (dolanlar.length === 0 && tetiklenen.length === 0) return;
+
+    const donem = donemAnahtari(simdi);
+    const silinecek = new Set(dolanIdler);
+    let guncelPortfoy = portfoyRef.current;
+    let guncelIslemler = islemlerRef.current;
+    let guncelNakit = nakitRef.current;
+    const kullanilanIdler = new Set([...guncelIslemler, ...guncelNakit].map(k => k.id));
+    const benzersizZaman = () => {
+      let ms = simdi.getTime();
+      while (kullanilanIdler.has(ms)) ms += 1;
+      kullanilanIdler.add(ms);
+      return new Date(ms);
+    };
+
+    const degisiklikler = [];
+    const bildirimler = dolanlar.map(e => `Emir süresi doldu: ${e.sembol} (${e.lot} lot)`);
+
+    for (const emir of tetiklenen) {
+      const hisse = gelenHarita.get(emir.sembol);
+      if (!hisse || !Number.isFinite(hisse.fiyat) || hisse.fiyat <= 0) continue;
+
+      const sahip = await depo.donemAl(emir.id, donem, 'EMIR');
+      if (sahip === null) continue;
+      if (sahip === false) {
+        silinecek.add(emir.id);
+        continue;
+      }
+
+      silinecek.add(emir.id);
+
+      if (emir.tur === 'LIMIT_AL') {
+        const tutar = emir.lot * hisse.fiyat;
+        if (!yeterliBakiyeVarMi(bakiyeHesapla(guncelNakit), tutar)) {
+          bildirimler.push(`Limit emir iptal edildi: ${emir.sembol} için yeterli nakit yok`);
+          continue;
+        }
+        const islemZamani = benzersizZaman();
+        const kayit = islemKaydi('AL', emir.sembol, emir.lot, hisse.fiyat, islemZamani);
+        const hareket = nakitHareketi('ALIM', -kayit.tutar, `Limit emir: ${emir.sembol}`, islemZamani);
+        guncelPortfoy = alimUygula(guncelPortfoy, hisse, emir.lot, hisse.fiyat);
+        guncelIslemler = [kayit, ...guncelIslemler];
+        guncelNakit = [hareket, ...guncelNakit];
+        degisiklikler.push({ tip: 'AL', hisse, lot: emir.lot, fiyat: hisse.fiyat, kayit, hareket });
+        bildirimler.push(emirMesaji(emir, hisse.fiyat, emir.lot));
+      } else {
+        const mevcut = guncelPortfoy.find(p => p.sembol === emir.sembol);
+        const satilacakLot = Math.min(emir.lot, mevcut?.lot ?? 0);
+        const turEtiketi = emir.tur === 'STOP_SAT' ? 'Stop emir' : 'Limit emir';
+        if (satilacakLot <= 0) {
+          bildirimler.push(`${turEtiketi} iptal edildi: ${emir.sembol} için portföyde lot yok`);
+          continue;
+        }
+        const yeniPortfoy = satimUygula(guncelPortfoy, emir.sembol, satilacakLot);
+        if (yeniPortfoy === null) {
+          bildirimler.push(`${turEtiketi} iptal edildi: ${emir.sembol} için portföyde lot yok`);
+          continue;
+        }
+        const islemZamani = benzersizZaman();
+        const hamKayit = islemKaydi('SAT', emir.sembol, satilacakLot, hisse.fiyat, islemZamani);
+        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, hisse.fiyat, satilacakLot) };
+        const hareket = nakitHareketi('SATIM', kayit.tutar, `${turEtiketi}: ${emir.sembol}`, islemZamani);
+        guncelPortfoy = yeniPortfoy;
+        guncelIslemler = [kayit, ...guncelIslemler];
+        guncelNakit = [hareket, ...guncelNakit];
+        degisiklikler.push({ tip: 'SAT', sembol: emir.sembol, lot: satilacakLot, kayit, hareket });
+        bildirimler.push(emirMesaji(emir, hisse.fiyat, satilacakLot));
+      }
+    }
+
+    if (silinecek.size === 0) return;
+    const kalanEmirler = emirlerRef.current.filter(e => !silinecek.has(e.id));
+    emirlerRef.current = kalanEmirler;
+    depo.setItem('bist_emirler', JSON.stringify(kalanEmirler));
+    setEmirler(kalanEmirler);
+
+    if (degisiklikler.length > 0) {
+      portfoyRef.current = guncelPortfoy;
+      islemlerRef.current = guncelIslemler;
+      nakitRef.current = guncelNakit;
+      // İşlemler güncel duruma eklenir; aynı anda yapılan elle işlem varsa üzerine yazılmaz.
+      setPortfoy(onceki => degisiklikler.reduce((p, d) => {
+        if (d.tip === 'AL') return alimUygula(p, d.hisse, d.lot, d.fiyat);
+        return satimUygula(p, d.sembol, d.lot) ?? p;
+      }, onceki));
+      setIslemGecmisi(onceki => [...degisiklikler.map(d => d.kayit).reverse(), ...onceki]);
+      setNakitHareketleri(onceki => [...degisiklikler.map(d => d.hareket).reverse(), ...onceki]);
+    }
+    if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
+  };
+
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request('bist-emirler', calistir);
+  }
+  return calistir();
 };
 
 // Gelen güncel fiyatlarla vadesi gelen düzenli yatırım talimatlarını çalıştırır, alım veya atlama bildirir.
@@ -659,6 +784,13 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     talimatlarRef.current = duzenliYatirimlar;
     depo.setItem('bist_duzenli_yatirimlar', JSON.stringify(duzenliYatirimlar));
   }, [duzenliYatirimlar]);
+  // Bekleyen limit ve stop emirleri kayıt deposundan yüklenir, ref ile senkronize edilip kaydedilir.
+  const [emirler, setEmirler] = useState(() => kayitliListeyiOku('bist_emirler', gecerliEmir));
+  const emirlerRef = useRef(emirler);
+  useEffect(() => {
+    emirlerRef.current = emirler;
+    depo.setItem('bist_emirler', JSON.stringify(emirler));
+  }, [emirler]);
 
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
@@ -673,6 +805,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       bist_izleme_listeleri: () => setIzlemeListeleri(kayitliListeyiOku('bist_izleme_listeleri', gecerliListe)),
       // Diğer sekmede değişen düzenli yatırım talimatları bu sekmeye eşitlenir.
       bist_duzenli_yatirimlar: () => setDuzenliYatirimlar(kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat)),
+      // Diğer sekmede değişen bekleyen emirler bu sekmeye eşitlenir.
+      bist_emirler: () => setEmirler(kayitliListeyiOku('bist_emirler', gecerliEmir)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -703,6 +837,12 @@ function App({ hesapAdi = null, bankaKoken = null }) {
         setSeciliHisse(onceki => onceki ?? data[0]);
         setPiyasaHatasi(false);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
+        // Piyasa fiyatları güncellendiğinde bekleyen limit ve stop emirleri denetlenir.
+        emirleriDenetle(
+          { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+          { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+          data,
+        );
         // Piyasa fiyatları güncellendiğinde vadesi gelen düzenli yatırım talimatları denetlenir.
         talimatlariDenetle(
           { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
@@ -731,7 +871,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   // İzleme listelerindeki endeks dışı hisselerin fiyatları da çekilir.
   const izlemeSembolKayitlari = izlemeListeleri.flatMap(l => l.semboller.map(sembol => ({ sembol })));
   // Düzenli yatırım talimatlarındaki endeks dışı hisselerin fiyatları da sorgulanır.
-  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari, ...duzenliYatirimlar], hisseler).join(',');
+  // Bekleyen emirlerdeki endeks dışı hisselerin fiyatları da sorgulanır.
+  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari, ...duzenliYatirimlar, ...emirler], hisseler).join(',');
   useEffect(() => {
     if (!endeksDisi) return;
     let iptal = false;
@@ -744,6 +885,12 @@ function App({ hesapAdi = null, bankaKoken = null }) {
         if (iptal || !Array.isArray(data)) return;
         setEkHisseler(data);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
+        // Endeks dışı hisselerin fiyatları geldiğinde bekleyen limit ve stop emirleri denetlenir.
+        emirleriDenetle(
+          { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+          { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
+          data,
+        );
         // Endeks dışı hisselerin fiyatları geldiğinde bekleyen düzenli yatırım talimatları denetlenir.
         talimatlariDenetle(
           { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
@@ -810,6 +957,29 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     return true;
   };
   const alarmSil = (id) => setFiyatAlarmlari(onceki => onceki.filter(a => a.id !== id));
+  // Seçili hisseye bekleyen limit ve stop emri ekleme ve iptal etme.
+  const emirEkle = ({ tur, hedef, lot, gun }) => {
+    const { emir, hata } = emirOlustur(
+      emirlerRef.current,
+      { sembol: seciliHisse.sembol, tur, hedef, lot, gun },
+      { guncelFiyat: seciliFiyat, eldekiLot, nakit: nakitBakiye },
+    );
+    if (hata) {
+      bildir(hata);
+      return false;
+    }
+    const yeniListe = [...emirlerRef.current, emir];
+    emirlerRef.current = yeniListe;
+    depo.setItem('bist_emirler', JSON.stringify(yeniListe));
+    setEmirler(yeniListe);
+    return true;
+  };
+  const emirSil = (id) => {
+    const yeniListe = emirlerRef.current.filter(e => e.id !== id);
+    emirlerRef.current = yeniListe;
+    depo.setItem('bist_emirler', JSON.stringify(yeniListe));
+    setEmirler(yeniListe);
+  };
 
   // Düzenli yatırım talimatı ekleme ve silme işleyicileri.
   // Değişiklik kayda ve ref'e hemen yazılır; araya giren fiyat güncellemesi eski listeyle çalışmaz.
@@ -1014,6 +1184,10 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     setIslemGecmisi([]);
     setNakitHareketleri([]);
     setUygulananBolunmeler([]);
+    // Portföy sıfırlanırken bekleyen emirler de temizlenir.
+    emirlerRef.current = [];
+    depo.setItem('bist_emirler', '[]');
+    setEmirler([]);
   };
   const kayitVar = portfoy.length > 0 || islemGecmisi.length > 0 || nakitHareketleri.length > 0;
 
@@ -1354,6 +1528,18 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                 </div>
               )}
               {seciliHisse && <FiyatAlarmi sembol={seciliHisse.sembol} alarmlar={fiyatAlarmlari} ekle={alarmEkle} sil={alarmSil} />}
+              {/* Bekleyen limit ve stop emirleri paneli fiyat alarmının hemen altında gösterilir. */}
+              {seciliHisse && (
+                <EmirPaneli
+                  sembol={seciliHisse.sembol}
+                  guncelFiyat={seciliFiyat}
+                  eldekiLot={eldekiLot}
+                  nakit={nakitBakiye}
+                  emirler={emirler}
+                  ekle={emirEkle}
+                  sil={emirSil}
+                />
+              )}
               {/* Düzenli yatırım talimatı yönetimi fiyat alarmı panelinin altında gösterilir. */}
               <DuzenliYatirimTalimatlari
                 hisseler={tumHisseler}

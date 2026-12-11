@@ -32,6 +32,8 @@ const ALANLAR = {
   izlemeListeleri: 'bist_izleme_listeleri',
   // Düzenli yatırım talimatları hesap kaydında ayrı alanda saklanır.
   duzenliYatirimlar: 'bist_duzenli_yatirimlar',
+  // Bekleyen limit ve stop emirleri hesap kaydında ayrı alanda saklanır.
+  emirler: 'bist_emirler',
 };
 const SUNUCU_ADLARI = new Set(Object.values(ALANLAR));
 // Tarayıcı, sayfa kapanırken süren istekleri ancak bu boyuta kadar tamamlar.
