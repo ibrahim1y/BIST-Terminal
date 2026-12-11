@@ -44,7 +44,9 @@ METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 
 # İzleme listeleri isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
 # Düzenli yatırım talimatları isteğe bağlı alan olarak en fazla 10 kayıtla tanımlanır.
 # Bekleyen alım-satım emirleri (limit ve stop) en fazla 30 kayıt.
-ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10, "emirler": 30}
+ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10, "emirler": 30,
+                                # Hedef dağılım (sepet) en fazla 20 hisse.
+                                "hedefDagilim": 20}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -243,6 +245,18 @@ def veri_denetle(veri: dict[str, Any]) -> None:
         for alan in ("olusturma", "sonGecerlilik"):
             if not isinstance(kayit.get(alan), str) or not ISO_ZAMAN.fullmatch(kayit[alan]):
                 raise HTTPException(400, f"emirler {alan} alanı geçersiz")
+    # Hedef dağılımın sembol ve oran (1-100 tam sayı) alanlarını, sembolün tekliğini ve toplamın 100'ü aşmadığını doğrular.
+    if "hedefDagilim" in veri:
+        semboller = set()
+        for kayit in veri["hedefDagilim"]:
+            sembol, oran = kayit.get("sembol"), kayit.get("oran")
+            if not isinstance(sembol, str) or not sembol.strip() or len(sembol) > 12 or sembol in semboller:
+                raise HTTPException(400, "hedefDagilim sembol alanı geçersiz")
+            if isinstance(oran, bool) or not isinstance(oran, int) or not (1 <= oran <= 100):
+                raise HTTPException(400, "hedefDagilim oran alanı geçersiz")
+            semboller.add(sembol)
+        if sum(k["oran"] for k in veri["hedefDagilim"]) > 100:
+            raise HTTPException(400, "hedefDagilim oranlarının toplamı 100'ü aşamaz")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())

@@ -70,6 +70,15 @@ import {
   tetiklenenEmirler,
 } from './emir';
 import EmirPaneli from './EmirPaneli';
+// Hedef dağılım sepet mantığı ve arayüz bileşeni içe aktarılır.
+import {
+  dengelemePlani,
+  gecerliHedef,
+  hedefEkle as sepetHedefEkle,
+  hedefSil as sepetHedefSil,
+  planOzeti,
+} from './sepet';
+import HedefDagilim from './HedefDagilim';
 // Düzenli yatırım talimatları mantığı ve arayüz bileşeni içe aktarılır.
 // Nakit yetersizliğinde bankadan para talebi için yardımcı fonksiyonlar içe aktarılır.
 import {
@@ -791,6 +800,11 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     emirlerRef.current = emirler;
     depo.setItem('bist_emirler', JSON.stringify(emirler));
   }, [emirler]);
+  // Hedef dağılım kayıt deposundan yüklenir ve her değişiklikte kaydedilir.
+  const [hedefDagilim, setHedefDagilim] = useState(() => kayitliListeyiOku('bist_hedef_dagilim', gecerliHedef));
+  useEffect(() => {
+    depo.setItem('bist_hedef_dagilim', JSON.stringify(hedefDagilim));
+  }, [hedefDagilim]);
 
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
@@ -807,6 +821,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       bist_duzenli_yatirimlar: () => setDuzenliYatirimlar(kayitliListeyiOku('bist_duzenli_yatirimlar', gecerliTalimat)),
       // Diğer sekmede değişen bekleyen emirler bu sekmeye eşitlenir.
       bist_emirler: () => setEmirler(kayitliListeyiOku('bist_emirler', gecerliEmir)),
+      // Diğer sekmede değişen hedef dağılım bu sekmeye eşitlenir.
+      bist_hedef_dagilim: () => setHedefDagilim(kayitliListeyiOku('bist_hedef_dagilim', gecerliHedef)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -872,7 +888,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   const izlemeSembolKayitlari = izlemeListeleri.flatMap(l => l.semboller.map(sembol => ({ sembol })));
   // Düzenli yatırım talimatlarındaki endeks dışı hisselerin fiyatları da sorgulanır.
   // Bekleyen emirlerdeki endeks dışı hisselerin fiyatları da sorgulanır.
-  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari, ...duzenliYatirimlar, ...emirler], hisseler).join(',');
+  // Hedef dağılımdaki endeks dışı hisselerin fiyatları da sorgulanır.
+  const endeksDisi = endeksDisiSemboller([...portfoy, ...fiyatAlarmlari, ...izlemeSembolKayitlari, ...duzenliYatirimlar, ...emirler, ...hedefDagilim], hisseler).join(',');
   useEffect(() => {
     if (!endeksDisi) return;
     let iptal = false;
@@ -979,6 +996,82 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     emirlerRef.current = yeniListe;
     depo.setItem('bist_emirler', JSON.stringify(yeniListe));
     setEmirler(yeniListe);
+  };
+  // Hedef dağılıma hisse ekleme, silme ve portföyü yeniden dengeleme işleyicileri.
+  const hedefEkle = (sembol, oran) => {
+    const sonuc = sepetHedefEkle(hedefDagilim, sembol, oran);
+    if (sonuc.hata) {
+      bildir(sonuc.hata);
+      return false;
+    }
+    setHedefDagilim(sonuc.liste);
+    return true;
+  };
+  const hedefSil = (sembol) => setHedefDagilim(onceki => sepetHedefSil(onceki, sembol));
+
+  const yenidenDengele = async () => {
+    const plan = dengelemePlani(hedefDagilim, portfoy, sonFiyatlar, nakitBakiye);
+    const eksikNotu = plan.eksikFiyat.length > 0
+      ? ` Fiyatı alınamayan hisseler atlandı: ${plan.eksikFiyat.join(', ')}.`
+      : '';
+    if (plan.islemler.length === 0) {
+      return bildir(`Portföy zaten hedefe yakın.${eksikNotu}`);
+    }
+    // Onay penceresinde her işlem ayrı satırda gösterilir.
+    const satirlar = plan.islemler.map(i => `${i.tip === 'AL' ? 'Al' : 'Sat'}: ${i.sembol} ${i.lot} lot (${tl(i.tutar)})`).join('\n');
+    if (!await onayla(`${planOzeti(plan)}${eksikNotu}\n\n${satirlar}\n\nUygulansın mı?`)) return;
+
+    // Onay beklenirken portföy veya nakit değiştiyse işlem iptal edilir.
+    const guncelPortfoyKaydi = kayitliListeyiOku('bist_portfoy', gecerliPortfoyKaydi);
+    const guncelNakitKaydi = kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi);
+    if (guncelPortfoyKaydi.length !== portfoy.length || guncelNakitKaydi.length !== nakitHareketleri.length) {
+      return bildir('Onay beklenirken portföy veya nakit değişti. Yeniden dengeleme iptal edildi.');
+    }
+
+    const simdi = new Date();
+    const kullanilanIdler = new Set([...islemGecmisi, ...nakitHareketleri].map(k => k.id));
+    const benzersizZaman = () => {
+      let ms = simdi.getTime();
+      while (kullanilanIdler.has(ms)) ms += 1;
+      kullanilanIdler.add(ms);
+      return new Date(ms);
+    };
+
+    let yeniPortfoy = portfoy;
+    const yeniIslemler = [];
+    const yeniNakit = [];
+
+    for (const islem of plan.islemler) {
+      if (islem.tip === 'SAT') {
+        const mevcut = yeniPortfoy.find(p => p.sembol === islem.sembol);
+        const sonraki = satimUygula(yeniPortfoy, islem.sembol, islem.lot);
+        if (!mevcut || sonraki === null) continue;
+        const zaman = benzersizZaman();
+        const hamKayit = islemKaydi('SAT', islem.sembol, islem.lot, islem.fiyat, zaman);
+        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, islem.fiyat, islem.lot) };
+        const hareket = nakitHareketi('SATIM', kayit.tutar, `Yeniden dengeleme: ${islem.sembol}`, zaman);
+        yeniPortfoy = sonraki;
+        yeniIslemler.push(kayit);
+        yeniNakit.push(hareket);
+      } else {
+        const hisse = tumHisseler.find(h => h.sembol === islem.sembol) ?? {
+          sembol: islem.sembol,
+          ad: islem.sembol,
+          fiyat: islem.fiyat,
+        };
+        const zaman = benzersizZaman();
+        const kayit = islemKaydi('AL', islem.sembol, islem.lot, islem.fiyat, zaman);
+        const hareket = nakitHareketi('ALIM', -kayit.tutar, `Yeniden dengeleme: ${islem.sembol}`, zaman);
+        yeniPortfoy = alimUygula(yeniPortfoy, hisse, islem.lot, islem.fiyat);
+        yeniIslemler.push(kayit);
+        yeniNakit.push(hareket);
+      }
+    }
+
+    setPortfoy(yeniPortfoy);
+    setIslemGecmisi(onceki => [...yeniIslemler.reverse(), ...onceki]);
+    setNakitHareketleri(onceki => [...yeniNakit.reverse(), ...onceki]);
+    bildir(`Yeniden dengeleme tamamlandı. ${planOzeti(plan)}`);
   };
 
   // Düzenli yatırım talimatı ekleme ve silme işleyicileri.
@@ -1624,6 +1717,16 @@ function App({ hesapAdi = null, bankaKoken = null }) {
               )}
 
               {pastaGrafikVerisi.length > 0 && <PortfoyDagilimi veri={pastaGrafikVerisi} />}
+              {/* Portföy boş olsa da nakitle hedef kurulup alım yapılabilmesi için gösterilir. */}
+              <HedefDagilim
+                hedefler={hedefDagilim}
+                portfoy={portfoy}
+                fiyatlar={sonFiyatlar}
+                nakit={nakitBakiye}
+                ekle={hedefEkle}
+                sil={hedefSil}
+                dengele={yenidenDengele}
+              />
             </div>
 
             <section className="bg-yuzey rounded-3xl">

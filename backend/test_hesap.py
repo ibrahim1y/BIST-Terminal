@@ -202,6 +202,17 @@ class HesapTestleri(unittest.TestCase):
         self.assertEqual(hesap.post_donem(istek, A), {"alindi": True})
         self.assertEqual(hesap.post_donem(istek, A), {"alindi": False})
 
+    # Hedef dağılım isteğe bağlı alandır; sembol, oran, teklik ve toplam doğrulanır.
+    def test_istege_bagli_hedef_dagilim(self):
+        hedefler = [{"sembol": "THYAO", "oran": 40}, {"sembol": "GARAN", "oran": 60}]
+        self.assertEqual(self.yaz(0, veri() | {"hedefDagilim": hedefler}), {"surum": 1})
+        self.assertEqual(self.oku()["veri"]["hedefDagilim"], hedefler)
+        self.hata(413, self.yaz, 1, veri() | {"hedefDagilim": [{"sembol": f"S{i}", "oran": 1} for i in range(21)]})
+        for gecersiz in ([{"sembol": "THYAO", "oran": 0}], [{"sembol": "THYAO", "oran": 1.5}], [{"sembol": "THYAO", "oran": True}],
+                         [{"sembol": "", "oran": 10}], [{"sembol": "THYAO", "oran": 10}, {"sembol": "THYAO", "oran": 10}],
+                         [{"sembol": "THYAO", "oran": 60}, {"sembol": "GARAN", "oran": 41}]):
+            self.hata(400, self.yaz, 1, veri() | {"hedefDagilim": gecersiz})
+
     def test_bir_adres_sinirli_sayida_hesap_acabilir_ama_kaydetmeye_devam_eder(self):
         for i in range(3):
             self.yaz(0, veri(), f"{i:064x}")

@@ -34,6 +34,8 @@ const ALANLAR = {
   duzenliYatirimlar: 'bist_duzenli_yatirimlar',
   // Bekleyen limit ve stop emirleri hesap kaydında ayrı alanda saklanır.
   emirler: 'bist_emirler',
+  // Hedef dağılım (sepet) hesap kaydında ayrı alanda saklanır.
+  hedefDagilim: 'bist_hedef_dagilim',
 };
 const SUNUCU_ADLARI = new Set(Object.values(ALANLAR));
 // Tarayıcı, sayfa kapanırken süren istekleri ancak bu boyuta kadar tamamlar.
