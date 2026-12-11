@@ -1,5 +1,5 @@
 // React kütüphanesini içe aktarma
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import { createChart } from 'lightweight-charts'; 
 //Al/sat ve kâr/zarar hesapları portfoy.js dosyasından gelir.
 import {
@@ -46,7 +46,8 @@ import {
   sonFiyatBul,
   yeterliBakiyeVarMi,
 } from './portfoy';
-import PortfoyDagilimi from './PortfoyDagilimi';
+// Pasta grafiği büyük bir grafik kütüphanesi kullandığı için ayrı parça olarak, portföyde hisse varken yüklenir.
+const PortfoyDagilimi = lazy(() => import('./PortfoyDagilimi'));
 // Piyasa sayfasının yeni bileşenleri ve teknik göstergeler.
 import GostergeSeridi from './GostergeSeridi';
 // Banka aktarımları.
@@ -1716,7 +1717,11 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                 />
               )}
 
-              {pastaGrafikVerisi.length > 0 && <PortfoyDagilimi veri={pastaGrafikVerisi} />}
+              {pastaGrafikVerisi.length > 0 && (
+                <Suspense fallback={<section className="min-w-0 bg-yuzey rounded-3xl p-5 h-72" aria-busy="true" />}>
+                  <PortfoyDagilimi veri={pastaGrafikVerisi} />
+                </Suspense>
+              )}
               {/* Portföy boş olsa da nakitle hedef kurulup alım yapılabilmesi için gösterilir. */}
               <HedefDagilim
                 hedefler={hedefDagilim}
@@ -1734,7 +1739,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
               <div className="flex items-center justify-between gap-3 p-5 pb-3">
                 <h3 className="font-medium">Hisselerim</h3>
                 {kayitVar && (
-                  <button onClick={portfoyuSifirla} className="text-xs text-murekkep-3 hover:text-azalis transition">
+                  // Dokunma alanı büyütüldü.
+                  <button onClick={portfoyuSifirla} className="min-h-8 px-2 -mr-2 rounded-lg text-xs text-murekkep-3 hover:text-azalis transition">
                     Portföyü sıfırla
                   </button>
                 )}

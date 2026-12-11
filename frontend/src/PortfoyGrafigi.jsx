@@ -153,7 +153,8 @@ const PortfoyGrafigi = ({ analiz, seri, yukleniyor, donemKariHazir, donemler, do
       </div>
 
       <div className="h-80 w-full px-2 pb-2 overflow-hidden">
-        {yukleniyor || (karGorunumu && !donemKariHazir) ? (
+        {/* Portföy verisi alınamadıysa dönem kârı beklenmez; aşağıda "alınamadı" mesajı gösterilir. */}
+        {yukleniyor || (karGorunumu && !donemKariHazir && analiz) ? (
           <Mesaj>Grafik Yükleniyor...</Mesaj>
         ) : seri.length > 0 ? (
           <PortfoyCizelgesi key={`${donem}-${gorunum}`} seri={seri} karGorunumu={karGorunumu} saatGoster={donem !== '5y'} />

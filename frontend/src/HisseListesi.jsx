@@ -177,8 +177,9 @@ const HisseListesi = ({
           onClick={olusturmaAc}
           aria-label="Yeni izleme listesi oluştur"
           title="Yeni izleme listesi"
-          className="px-2 py-1 rounded-lg text-xs font-medium bg-vurgu text-white hover:bg-vurgu-koyu transition shrink-0"
+          className="min-h-8 px-2.5 py-1 rounded-lg text-xs font-medium bg-vurgu text-white hover:bg-vurgu-koyu transition shrink-0"
         >
+          {/* Dokunma alanı en az 32 piksel yüksekliğe çıkarıldı. */}
           + Liste
         </button>
       </div>
@@ -212,6 +213,8 @@ const HisseListesi = ({
       <div className="p-3 shrink-0">
         <input
           type="text"
+          // Ekran okuyucular için arama kutusunun adı.
+          aria-label="Hisse ara"
           placeholder="Hisse Ara..."
           value={aramaMetni}
           onChange={(e) => setAramaMetni(e.target.value)}

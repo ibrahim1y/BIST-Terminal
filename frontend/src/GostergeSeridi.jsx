@@ -15,14 +15,22 @@ const piyasaAcikMi = (simdi) => {
 
 const GostergeSeridi = () => {
   const [gostergeler, setGostergeler] = useState([]);
+  // Göstergeler hiç alınamadıysa "yükleniyor" yerine hata metni gösterilir; sonraki denemede düzelir.
+  const [alinamadi, setAlinamadi] = useState(false);
   const [simdi, setSimdi] = useState(() => new Date());
 
   useEffect(() => {
     // Göreli adres, yayında ve geliştirmede aynı çalışır.
     const getir = () => fetch('/api/gostergeler')
       .then(res => (res.ok ? res.json() : []))
-      .then(data => { if (Array.isArray(data) && data.length > 0) setGostergeler(data); })
-      .catch(error => console.error('Göstergeler alınamadı:', error));
+      .then(data => {
+        if (Array.isArray(data) && data.length > 0) setGostergeler(data);
+        setAlinamadi(!(Array.isArray(data) && data.length > 0));
+      })
+      .catch(error => {
+        setAlinamadi(true);
+        console.error('Göstergeler alınamadı:', error);
+      });
     getir();
     const veriSaati = setInterval(getir, 30000);
     const saat = setInterval(() => setSimdi(new Date()), 1000);
@@ -36,7 +44,9 @@ const GostergeSeridi = () => {
 
   return (
     <div className="border-b border-cizgi px-4 sm:px-7 py-2 flex items-center gap-x-8 gap-y-2 overflow-x-auto">
-      {gostergeler.length === 0 && <span className="text-xs text-murekkep-3">Göstergeler yükleniyor...</span>}
+      {gostergeler.length === 0 && (
+        <span className="text-xs text-murekkep-3">{alinamadi ? 'Göstergeler alınamadı, yeniden deneniyor...' : 'Göstergeler yükleniyor...'}</span>
+      )}
       {gostergeler.map((g) => (
         <div key={g.ad} className="shrink-0">
           <p className="text-[11px] tracking-wide text-murekkep-3">{g.ad}</p>

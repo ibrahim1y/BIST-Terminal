@@ -24,7 +24,8 @@ const PortfoyOzetSeridi = ({ portfoyDegeri, toplamMaliyet, donemler, donemKariVe
           <button
             onClick={() => setDonemSirasi((donemSirasi + 1) % donemler.length)}
             aria-label={`Dönemi değiştir, şu an ${donem.ad}`}
-            className="bg-vurgu hover:bg-vurgu-koyu text-white px-2 py-0.5 rounded-full text-xs font-medium transition"
+            // Dokunma alanı büyütüldü.
+            className="min-h-7 min-w-9 bg-vurgu hover:bg-vurgu-koyu text-white px-2.5 py-1 rounded-full text-xs font-medium transition"
           >
             {donem.ad}
           </button>

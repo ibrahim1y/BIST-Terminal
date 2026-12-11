@@ -100,7 +100,7 @@ export default function HedefDagilim({ hedefler, portfoy, fiyatlar, nakit, ekle,
                       type="button"
                       onClick={() => sil(h.sembol)}
                       aria-label={`${h.sembol} hedefini sil`}
-                      className="px-2.5 py-1 rounded-full text-xs text-murekkep-3 hover:bg-dolgu hover:text-azalis transition"
+                      className="min-h-8 px-2.5 py-1 rounded-full text-xs text-murekkep-3 hover:bg-dolgu hover:text-azalis transition"
                     >
                       Sil
                     </button>
