@@ -1,5 +1,7 @@
 // Düzenli yatırım talimatları için saf iş mantığı ve sınır sabitleri.
 export const EN_FAZLA_TALIMAT = 10;
+// Düzenli yatırım lot ve eksik tutar hesabında komisyon + BSMV yardımcıları içe aktarılır.
+import { alisToplami, enFazlaAlinabilirLot } from './komisyon';
 export const EN_AZ_TUTAR = 100;
 export const EN_FAZLA_TUTAR = 100000;
 export const EN_AZ_GUN = 1;
@@ -89,16 +91,18 @@ export const vadesiGelenler = (liste, zaman = new Date()) => {
 };
 
 // Talimatın güncel fiyat ve mevcut nakit bakiyesiyle kaç lot alabileceğini hesaplar.
-export const talimatHesabi = (talimat, fiyat, nakit) => {
+// Talimat tutarı masraf dahil üst sınırdır; varsayılan oran 0 ile mevcut çağrılar korunur.
+export const talimatHesabi = (talimat, fiyat, nakit, masrafOnbinde = 0) => {
   if (!Number.isFinite(fiyat) || fiyat <= 0) {
     return { hata: 'Fiyat bilgisi yok' };
   }
-  const lot = Math.floor(talimat.tutar / fiyat);
+  const lot = enFazlaAlinabilirLot(talimat.tutar, fiyat, masrafOnbinde);
   if (lot <= 0) {
     return { hata: 'Tutar bir lot almaya yetmiyor' };
   }
   const harcanan = lot * fiyat;
-  if (!Number.isFinite(nakit) || harcanan > nakit) {
+  const gereken = masrafOnbinde > 0 ? alisToplami(harcanan, masrafOnbinde) : harcanan;
+  if (!Number.isFinite(nakit) || gereken > nakit) {
     return { hata: 'Nakit yetersiz' };
   }
   return { lot, tutar: harcanan };
@@ -117,12 +121,14 @@ export const talepBekleniyorMu = (talimat, donem, simdiMs) =>
   talimat?.talepDonem === donem && Number.isFinite(talimat?.talepZamani) && simdiMs - talimat.talepZamani < TALEP_BEKLEME_MS;
 
 // Talimatın alabileceği lotlar için eksik kalan tutarı kuruşa yukarı yuvarlayarak döner.
-export const eksikTutarKurus = (talimat, fiyat, nakit) => {
+// Bankadan istenecek eksik tutar komisyon ve BSMV dahil hesaplanır.
+export const eksikTutarKurus = (talimat, fiyat, nakit, masrafOnbinde = 0) => {
   if (!Number.isFinite(fiyat) || fiyat <= 0) return 0;
-  const lot = Math.floor(talimat.tutar / fiyat);
+  const lot = enFazlaAlinabilirLot(talimat.tutar, fiyat, masrafOnbinde);
   if (lot <= 0) return 0;
   const mevcut = Number.isFinite(nakit) ? nakit : 0;
-  const eksik = lot * fiyat - mevcut;
+  const gereken = masrafOnbinde > 0 ? alisToplami(lot * fiyat, masrafOnbinde) : lot * fiyat;
+  const eksik = gereken - mevcut;
   if (eksik <= 0) return 0;
   return Math.ceil(Number((eksik * 100).toFixed(6)));
 };

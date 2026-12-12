@@ -20,6 +20,10 @@ import sirket_bilgileri as sirket_listesi
 from portfoy_analiz import gun_ozeti, hisse_tablosu
 # Bölünme ve bedelsiz sermaye artırımları için eklendi.
 from portfoy_analiz import bolunmeleri_ayikla
+# Temettü ayıklama fonksiyonu.
+from portfoy_analiz import temettuleri_ayikla
+# BIST 100'e karşı performans analizi.
+from performans import performans_analizi
 from portfoy_analiz import DONEM_SIKLIKLARI, FiyatVerisiHatasi, IslemHatasi, portfoy_analizi, portfoy_donem_kari, portfoy_gun_ici_analizi, kapanis_kolonu, seans_tablosu
 
 app = FastAPI()
@@ -199,6 +203,35 @@ def get_bolunmeler(semboller: str = ""):
             bolunme_cache[istenen] = (time.monotonic(), sonuc)
         return sonuc
 
+
+# İşlem geçmişindeki hisselerin son 5 yıldaki brüt temettü ödemeleri (6 saat önbellekli).
+TEMETTU_CACHE_SURESI = 6 * 60 * 60
+TEMETTU_HISSE_SINIRI = 100
+temettu_cache: dict[tuple[str, ...], tuple[float, dict]] = {}
+temettu_kilit = threading.Lock()
+
+
+@app.get("/api/temettuler")
+def get_temettuler(semboller: str = ""):
+    istenen = tuple(sirket_listesi.ek_sembolleri_ayikla(semboller, [], TEMETTU_HISSE_SINIRI))
+    if not istenen:
+        return {}
+    with temettu_kilit:
+        kayit = temettu_cache.get(istenen)
+        if kayit and time.monotonic() - kayit[0] < TEMETTU_CACHE_SURESI:
+            return kayit[1]
+        try:
+            veri = yf.download([f"{s}.IS" for s in istenen], period="5y", interval="1d", actions=True, auto_adjust=False, progress=False)
+            sonuc = temettuleri_ayikla(veri, list(istenen))
+        except Exception as e:
+            # Hata önbelleğe alınmaz, boş sonuç nakdi değiştirmez ve sonraki istekte yeniden denenir.
+            print(f"HATA - temettü verisi çekilemedi: {e}")
+            return {}
+        if not veri.empty:
+            temettu_cache.clear()
+            temettu_cache[istenen] = (time.monotonic(), sonuc)
+        return sonuc
+
 # Her dönem için yfinance'den istenecek aralık ve mum sıklığı.
 GRAFIK_DONEMLERI = {
     "1g": ("1d", "5m"),
@@ -280,6 +313,19 @@ def post_portfoy_donem_kari(islemler: list[dict[str, Any]]):
         raise HTTPException(status_code=400, detail=str(e))
     except FiyatVerisiHatasi as e:
         print(f"HATA - portföy dönem kârı fiyatları çekilemedi: {e}")
+        raise HTTPException(status_code=503, detail="Fiyat verisi alınamadı")
+
+
+# Portföyün BIST 100'e karşı zaman ağırlıklı performans serisini ve ölçülerini döner.
+@app.post("/api/performans")
+def post_performans(islemler: list[dict[str, Any]], donem: str = "tum"):
+    islem_sayisini_denetle(islemler)
+    try:
+        return performans_analizi(islemler, donem=donem)
+    except (IslemHatasi, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FiyatVerisiHatasi as e:
+        print(f"HATA - performans fiyatları çekilemedi: {e}")
         raise HTTPException(status_code=503, detail="Fiyat verisi alınamadı")
 
 # Üstteki gösterge şeridi: endeksler, döviz ve altın. 30 saniye önbellekli.

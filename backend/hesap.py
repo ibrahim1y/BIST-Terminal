@@ -32,6 +32,8 @@ ANAHTAR_BICIMI = re.compile(r"[0-9a-f]{64}")
 DONEM_BICIMI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # Talimatın oluşturulma anı tarayıcının toISOString biçimindedir; terminal başka biçimi okumaz.
 ISO_ZAMAN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z")
+# İşlenmiş temettü anahtarı, ör. "THYAO:2026-05-20".
+TEMETTU_ANAHTARI = re.compile(r"[0-9A-Z.]{1,12}:\d{4}-\d{2}-\d{2}")
 VERI_SINIRI = 200 * 1024  # bayt
 HESAP_SINIRI = 5000
 # Bir adres saatte bu kadar yeni hesap açabilir. Var olan hesabın kaydedilmesi buna girmez.
@@ -46,7 +48,13 @@ METIN_LISTELERI = {"favoriler": 500, "bolunmeler": 2000, "islenenAktarimlar": 2 
 # Bekleyen alım-satım emirleri (limit ve stop) en fazla 30 kayıt.
 ISTEGE_BAGLI_KAYIT_LISTELERI = {"fiyatAlarmlari": 50, "izlemeListeleri": 10, "duzenliYatirimlar": 10, "emirler": 30,
                                 # Hedef dağılım (sepet) en fazla 20 hisse.
-                                "hedefDagilim": 20}
+                                "hedefDagilim": 20,
+                                # İşlem ayarları (komisyon oranı) tek kayıt.
+                                "islemAyarlari": 1}
+# Sonradan eklenen metin listeleri; işlenmiş temettü olaylarının "SEMBOL:YYYY-AA-GG" anahtarları.
+ISTEGE_BAGLI_METIN_LISTELERI = {"temettuler": 2000}
+# Seçilebilen komisyon oranları (on binde).
+KOMISYON_SECENEKLERI = {0, 10, 20, 40}
 
 TABLO = ("CREATE TABLE IF NOT EXISTS yatirim_hesaplari ("
          " ozet TEXT PRIMARY KEY, surum BIGINT NOT NULL, veri TEXT NOT NULL, guncelleme BIGINT NOT NULL)")
@@ -176,10 +184,12 @@ def depo_ac() -> Depo | None:
 def veri_denetle(veri: dict[str, Any]) -> None:
     """Beklenmeyen alanları ve sınırı aşan verileri reddeder. Kayıtların içeriğini arayüz okurken ayrıca denetler."""
     zorunlu = set(KAYIT_LISTELERI) | set(METIN_LISTELERI)
-    if not zorunlu <= set(veri) <= zorunlu | set(ISTEGE_BAGLI_KAYIT_LISTELERI):
+    if not zorunlu <= set(veri) <= zorunlu | set(ISTEGE_BAGLI_KAYIT_LISTELERI) | set(ISTEGE_BAGLI_METIN_LISTELERI):
         raise HTTPException(400, "Hesap alanları eksik veya geçersiz")
     istege_bagli = {ad: s for ad, s in ISTEGE_BAGLI_KAYIT_LISTELERI.items() if ad in veri}
-    for tur, listeler in ((dict, KAYIT_LISTELERI), (str, METIN_LISTELERI), (dict, istege_bagli)):
+    # İsteğe bağlı metin listeleri de tür ve uzunluk denetiminden geçer.
+    istege_bagli_metin = {ad: s for ad, s in ISTEGE_BAGLI_METIN_LISTELERI.items() if ad in veri}
+    for tur, listeler in ((dict, KAYIT_LISTELERI), (str, METIN_LISTELERI), (dict, istege_bagli), (str, istege_bagli_metin)):
         for ad, sinir in listeler.items():
             liste = veri[ad]
             if not isinstance(liste, list) or not all(isinstance(k, tur) for k in liste):
@@ -257,6 +267,15 @@ def veri_denetle(veri: dict[str, Any]) -> None:
             semboller.add(sembol)
         if sum(k["oran"] for k in veri["hedefDagilim"]) > 100:
             raise HTTPException(400, "hedefDagilim oranlarının toplamı 100'ü aşamaz")
+    # Komisyon oranı yalnızca seçeneklerden biri olabilir.
+    for kayit in veri.get("islemAyarlari", []):
+        oran = kayit.get("komisyonOnbinde")
+        if isinstance(oran, bool) or not isinstance(oran, int) or oran not in KOMISYON_SECENEKLERI:
+            raise HTTPException(400, "islemAyarlari komisyonOnbinde alanı geçersiz")
+    # Temettü anahtarları "SEMBOL:YYYY-AA-GG" biçimindedir.
+    for anahtar in veri.get("temettuler", []):
+        if not TEMETTU_ANAHTARI.fullmatch(anahtar):
+            raise HTTPException(400, "temettuler alanı geçersiz")
     try:
         # UTF-8'e çevrilemeyen bir karakter kaydedilirse hesap bir daha okunamazdı.
         boyut = len(json.dumps(veri, allow_nan=False, ensure_ascii=False).encode())

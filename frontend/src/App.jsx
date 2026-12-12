@@ -80,6 +80,16 @@ import {
   planOzeti,
 } from './sepet';
 import HedefDagilim from './HedefDagilim';
+// İşlem komisyonu, BSMV hesapları ve masraf özeti kartı içe aktarılır.
+import {
+  alisToplami,
+  enFazlaAlinabilirLot,
+  gecerliIslemAyari,
+  islemMasrafi,
+  komisyonOrani,
+  masrafHareketi,
+} from './komisyon';
+import IslemMasraflari from './IslemMasraflari';
 // Düzenli yatırım talimatları mantığı ve arayüz bileşeni içe aktarılır.
 // Nakit yetersizliğinde bankadan para talebi için yardımcı fonksiyonlar içe aktarılır.
 import {
@@ -106,6 +116,11 @@ import { EnCokDegisenler, HisseOzeti, PiyasaGenisligi } from './PiyasaOzeti';
 import { bollinger, ema, macd, rsi, sma } from './teknik';
 import PortfoyGrafigi from './PortfoyGrafigi';
 import PortfoyOzetSeridi from './PortfoyOzetSeridi';
+// Temettü işleme yardımcısı ve kart bileşeni.
+import { temettuleriUygula } from './temettu';
+import TemettuKarti from './TemettuKarti';
+// BIST 100'e karşı performans karşılaştırma kartı.
+import PerformansKarti from './PerformansKarti';
 
 // Grafikte dönem seçimi eklendi.
 const GRAFIK_DONEMLERI = [
@@ -379,8 +394,9 @@ const alarmlariDenetle = (alarmlarRef, setFiyatAlarmlari, gelenler) => {
   }
 };
 // Gelen güncel fiyatlarla süresi dolan ve tetiklenen bekleyen emirleri denetler.
+// Bekleyen emir gerçekleşmelerinde komisyon ve BSMV hesaplanıp kaydedilir.
 const emirleriDenetle = (
-  { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+  { emirlerRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
   { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
   gelenler,
 ) => {
@@ -401,6 +417,7 @@ const emirleriDenetle = (
     if (dolanlar.length === 0 && tetiklenen.length === 0) return;
 
     const donem = donemAnahtari(simdi);
+    const komisyonOnbinde = komisyonOrani(islemAyarlariRef?.current);
     const silinecek = new Set(dolanIdler);
     let guncelPortfoy = portfoyRef.current;
     let guncelIslemler = islemlerRef.current;
@@ -431,17 +448,20 @@ const emirleriDenetle = (
 
       if (emir.tur === 'LIMIT_AL') {
         const tutar = emir.lot * hisse.fiyat;
-        if (!yeterliBakiyeVarMi(bakiyeHesapla(guncelNakit), tutar)) {
+        const masraf = islemMasrafi(tutar, komisyonOnbinde);
+        if (!yeterliBakiyeVarMi(bakiyeHesapla(guncelNakit), alisToplami(tutar, komisyonOnbinde))) {
           bildirimler.push(`Limit emir iptal edildi: ${emir.sembol} için yeterli nakit yok`);
           continue;
         }
         const islemZamani = benzersizZaman();
-        const kayit = islemKaydi('AL', emir.sembol, emir.lot, hisse.fiyat, islemZamani);
+        const kayit = { ...islemKaydi('AL', emir.sembol, emir.lot, hisse.fiyat, islemZamani), masraf: masraf.toplam };
         const hareket = nakitHareketi('ALIM', -kayit.tutar, `Limit emir: ${emir.sembol}`, islemZamani);
+        const masrafKaydi = masrafHareketi(emir.sembol, 'AL', masraf, benzersizZaman());
+        const hareketler = masrafKaydi ? [hareket, masrafKaydi] : [hareket];
         guncelPortfoy = alimUygula(guncelPortfoy, hisse, emir.lot, hisse.fiyat);
         guncelIslemler = [kayit, ...guncelIslemler];
-        guncelNakit = [hareket, ...guncelNakit];
-        degisiklikler.push({ tip: 'AL', hisse, lot: emir.lot, fiyat: hisse.fiyat, kayit, hareket });
+        guncelNakit = [...hareketler.slice().reverse(), ...guncelNakit];
+        degisiklikler.push({ tip: 'AL', hisse, lot: emir.lot, fiyat: hisse.fiyat, kayit, hareketler });
         bildirimler.push(emirMesaji(emir, hisse.fiyat, emir.lot));
       } else {
         const mevcut = guncelPortfoy.find(p => p.sembol === emir.sembol);
@@ -458,12 +478,15 @@ const emirleriDenetle = (
         }
         const islemZamani = benzersizZaman();
         const hamKayit = islemKaydi('SAT', emir.sembol, satilacakLot, hisse.fiyat, islemZamani);
-        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, hisse.fiyat, satilacakLot) };
+        const masraf = islemMasrafi(hamKayit.tutar, komisyonOnbinde);
+        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, hisse.fiyat, satilacakLot), masraf: masraf.toplam };
         const hareket = nakitHareketi('SATIM', kayit.tutar, `${turEtiketi}: ${emir.sembol}`, islemZamani);
+        const masrafKaydi = masrafHareketi(emir.sembol, 'SAT', masraf, benzersizZaman());
+        const hareketler = masrafKaydi ? [hareket, masrafKaydi] : [hareket];
         guncelPortfoy = yeniPortfoy;
         guncelIslemler = [kayit, ...guncelIslemler];
-        guncelNakit = [hareket, ...guncelNakit];
-        degisiklikler.push({ tip: 'SAT', sembol: emir.sembol, lot: satilacakLot, kayit, hareket });
+        guncelNakit = [...hareketler.slice().reverse(), ...guncelNakit];
+        degisiklikler.push({ tip: 'SAT', sembol: emir.sembol, lot: satilacakLot, kayit, hareketler });
         bildirimler.push(emirMesaji(emir, hisse.fiyat, satilacakLot));
       }
     }
@@ -484,7 +507,7 @@ const emirleriDenetle = (
         return satimUygula(p, d.sembol, d.lot) ?? p;
       }, onceki));
       setIslemGecmisi(onceki => [...degisiklikler.map(d => d.kayit).reverse(), ...onceki]);
-      setNakitHareketleri(onceki => [...degisiklikler.map(d => d.hareket).reverse(), ...onceki]);
+      setNakitHareketleri(onceki => [...degisiklikler.flatMap(d => d.hareketler).reverse(), ...onceki]);
     }
     if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
   };
@@ -496,8 +519,9 @@ const emirleriDenetle = (
 };
 
 // Gelen güncel fiyatlarla vadesi gelen düzenli yatırım talimatlarını çalıştırır, alım veya atlama bildirir.
+// Düzenli yatırım alımlarında komisyon oranı islemAyarlariRef üzerinden okunur.
 const talimatlariDenetle = (
-  { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+  { talimatlarRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
   { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
   gelenler,
 ) => {
@@ -515,6 +539,8 @@ const talimatlariDenetle = (
 
     const gelenHarita = new Map(gelenler.map(h => [h.sembol, h]));
     const donem = donemAnahtari(simdi);
+    // Güncel komisyon oranı düzenli yatırım lot ve nakit hesabına geçirilir.
+    const komisyonOnbinde = komisyonOrani(islemAyarlariRef?.current);
     let guncelTalimatlar = talimatlarRef.current;
     let guncelPortfoy = portfoyRef.current;
     let guncelIslemler = islemlerRef.current;
@@ -540,14 +566,17 @@ const talimatlariDenetle = (
       if (!hisse || !Number.isFinite(hisse.fiyat) || hisse.fiyat <= 0) continue;
 
       const bakiye = Math.max(bakiyeHesapla(guncelNakit) - ayrilanNakit, 0);
-      const hesap = talimatHesabi(talimat, hisse.fiyat, bakiye);
+      const hesap = talimatHesabi(talimat, hisse.fiyat, bakiye, komisyonOnbinde);
 
       // Nakit yetersizse ve banka bağlıysa eksik tutar bankadan istenir; bekleme süresinde talimat atlanmaz.
       if (hesap.hata === 'Nakit yetersiz') {
         const simdiMs = simdi.getTime();
-        const ayir = () => { ayrilanNakit += Math.min(bakiye, Math.floor(talimat.tutar / hisse.fiyat) * hisse.fiyat); };
+        const ayir = () => {
+          const hedefLot = enFazlaAlinabilirLot(talimat.tutar, hisse.fiyat, komisyonOnbinde);
+          ayrilanNakit += Math.min(bakiye, alisToplami(hedefLot * hisse.fiyat, komisyonOnbinde));
+        };
         if (talepGerekliMi(talimat, hesap, bankayaBagliMi(), donem)) {
-          const tutarKurus = eksikTutarKurus(talimat, hisse.fiyat, bakiye);
+          const tutarKurus = eksikTutarKurus(talimat, hisse.fiyat, bakiye, komisyonOnbinde);
           // Talep başka sekmede gönderildiyse burada gönderilmez, para beklenir.
           const talepSahibi = tutarKurus > 0 ? await depo.donemAl(talimat.id, donem, 'TALEP') : true;
           if (talepSahibi === null) continue;
@@ -602,13 +631,18 @@ const talimatlariDenetle = (
         continue;
       }
 
+      // Düzenli yatırım işlem kaydına masraf eklenir ve MASRAF hareketi yazılır.
       const islemZamani = benzersizZaman();
-      const kayit = islemKaydi('AL', talimat.sembol, hesap.lot, hisse.fiyat, islemZamani);
+      const hamKayit = islemKaydi('AL', talimat.sembol, hesap.lot, hisse.fiyat, islemZamani);
+      const masraf = islemMasrafi(hamKayit.tutar, komisyonOnbinde);
+      const kayit = { ...hamKayit, masraf: masraf.toplam };
       guncelPortfoy = alimUygula(guncelPortfoy, hisse, hesap.lot, hisse.fiyat);
       guncelIslemler = [kayit, ...guncelIslemler];
       const hareket = nakitHareketi('ALIM', -kayit.tutar, `Düzenli yatırım: ${talimat.sembol}`, islemZamani);
-      guncelNakit = [hareket, ...guncelNakit];
-      alimlar.push({ hisse, lot: hesap.lot, fiyat: hisse.fiyat, kayit, hareket });
+      const masrafKaydi = masrafHareketi(talimat.sembol, 'AL', masraf, benzersizZaman());
+      const hareketler = masrafKaydi ? [hareket, masrafKaydi] : [hareket];
+      guncelNakit = [...hareketler.slice().reverse(), ...guncelNakit];
+      alimlar.push({ hisse, lot: hesap.lot, fiyat: hisse.fiyat, kayit, hareketler });
       alimYapildi = true;
       bildirimler.push(`Düzenli yatırım: ${talimat.sembol} ${hesap.lot} lot alındı`);
     }
@@ -624,7 +658,7 @@ const talimatlariDenetle = (
       // Alımlar güncel duruma eklenir; aynı anda yapılan elle işlem varsa üzerine yazılmaz.
       setPortfoy(onceki => alimlar.reduce((p, a) => alimUygula(p, a.hisse, a.lot, a.fiyat), onceki));
       setIslemGecmisi(onceki => [...alimlar.map(a => a.kayit).reverse(), ...onceki]);
-      setNakitHareketleri(onceki => [...alimlar.map(a => a.hareket).reverse(), ...onceki]);
+      setNakitHareketleri(onceki => [...alimlar.flatMap(a => a.hareketler).reverse(), ...onceki]);
     }
     if (bildirimler.length > 0) bildir(bildirimler.join('\n'));
   };
@@ -743,6 +777,20 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     depo.setItem('bist_bolunmeler', JSON.stringify(uygulananBolunmeler));
   }, [uygulananBolunmeler]);
 
+  // İşlenmiş temettüler saklanır, aynı temettü ikinci kez nakde eklenmez.
+  const [uygulananTemettuler, setUygulananTemettuler] = useState(() => {
+    try {
+      const kayit = JSON.parse(depo.getItem('bist_temettuler'));
+      return Array.isArray(kayit) ? kayit.filter(s => typeof s === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    depo.setItem('bist_temettuler', JSON.stringify(uygulananTemettuler));
+  }, [uygulananTemettuler]);
+
   useEffect(() => {
     depo.setItem('bist_favoriler', JSON.stringify(favoriler));
   }, [favoriler]);
@@ -808,6 +856,15 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   useEffect(() => {
     depo.setItem('bist_hedef_dagilim', JSON.stringify(hedefDagilim));
   }, [hedefDagilim]);
+  // İşlem komisyonu ayarları kayıt deposundan yüklenir, ref ile senkronize edilip kaydedilir.
+  const [islemAyarlari, setIslemAyarlari] = useState(() => kayitliListeyiOku('bist_islem_ayarlari', gecerliIslemAyari));
+  const islemAyarlariRef = useRef(islemAyarlari);
+  useEffect(() => {
+    islemAyarlariRef.current = islemAyarlari;
+    depo.setItem('bist_islem_ayarlari', JSON.stringify(islemAyarlari));
+  }, [islemAyarlari]);
+  const komisyonOnbinde = komisyonOrani(islemAyarlari);
+  const ayarDegistir = (onbinde) => setIslemAyarlari([{ komisyonOnbinde: onbinde }]);
 
   // Terminal birden fazla sekmede açıksa biri değişince diğerleri de yenilenir. Yoksa eski bilgiyle kalan sekme,
   // ilk kaydında diğerinin yazdığını (ör. bankadan gelen parayı) silerdi.
@@ -817,6 +874,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       bist_islem_gecmisi: () => setIslemGecmisi(kayitliListeyiOku('bist_islem_gecmisi', gecerliIslemKaydi)),
       bist_nakit_hareketleri: () => setNakitHareketleri(kayitliListeyiOku('bist_nakit_hareketleri', gecerliNakitKaydi)),
       bist_bolunmeler: () => setUygulananBolunmeler(kayitliListeyiOku('bist_bolunmeler', s => typeof s === 'string')),
+      // Diğer sekmede işlenen temettüler bu sekmeye eşitlenir.
+      bist_temettuler: () => setUygulananTemettuler(kayitliListeyiOku('bist_temettuler', s => typeof s === 'string')),
       bist_fiyat_alarmlari: () => setFiyatAlarmlari(kayitliListeyiOku('bist_fiyat_alarmlari', gecerliAlarm)),
       // Diğer sekmede değişen izleme listeleri bu sekmeye eşitlenir.
       bist_izleme_listeleri: () => setIzlemeListeleri(kayitliListeyiOku('bist_izleme_listeleri', gecerliListe)),
@@ -826,6 +885,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       bist_emirler: () => setEmirler(kayitliListeyiOku('bist_emirler', gecerliEmir)),
       // Diğer sekmede değişen hedef dağılım bu sekmeye eşitlenir.
       bist_hedef_dagilim: () => setHedefDagilim(kayitliListeyiOku('bist_hedef_dagilim', gecerliHedef)),
+      // Diğer sekmede değişen işlem komisyonu ayarları bu sekmeye eşitlenir.
+      bist_islem_ayarlari: () => setIslemAyarlari(kayitliListeyiOku('bist_islem_ayarlari', gecerliIslemAyari)),
     };
     const esitle = (olay) => {
       // Kişisel hesap tarayıcı kaydından beslenmez.
@@ -857,14 +918,15 @@ function App({ hesapAdi = null, bankaKoken = null }) {
         setPiyasaHatasi(false);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
         // Piyasa fiyatları güncellendiğinde bekleyen limit ve stop emirleri denetlenir.
+        // Bekleyen emir ve düzenli yatırım denetimlerine komisyon ayarı ref'i geçirilir.
         emirleriDenetle(
-          { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+          { emirlerRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
           { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
           data,
         );
         // Piyasa fiyatları güncellendiğinde vadesi gelen düzenli yatırım talimatları denetlenir.
         talimatlariDenetle(
-          { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+          { talimatlarRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
           { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
           data,
         );
@@ -906,14 +968,15 @@ function App({ hesapAdi = null, bankaKoken = null }) {
         setEkHisseler(data);
         alarmlariDenetle(alarmlarRef, setFiyatAlarmlari, data);
         // Endeks dışı hisselerin fiyatları geldiğinde bekleyen limit ve stop emirleri denetlenir.
+        // Endeks dışı fiyat denetimlerine komisyon ayarı ref'i geçirilir.
         emirleriDenetle(
-          { emirlerRef, portfoyRef, islemlerRef, nakitRef },
+          { emirlerRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
           { setEmirler, setPortfoy, setIslemGecmisi, setNakitHareketleri },
           data,
         );
         // Endeks dışı hisselerin fiyatları geldiğinde bekleyen düzenli yatırım talimatları denetlenir.
         talimatlariDenetle(
-          { talimatlarRef, portfoyRef, islemlerRef, nakitRef },
+          { talimatlarRef, portfoyRef, islemlerRef, nakitRef, islemAyarlariRef },
           { setDuzenliYatirimlar, setPortfoy, setIslemGecmisi, setNakitHareketleri },
           data,
         );
@@ -958,6 +1021,45 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       });
     return () => { iptal = true; };
   }, [islemSembolleri, portfoy, islemGecmisi, nakitHareketleri, uygulananBolunmeler]);
+
+  // İşlem geçmişindeki hisselerin temettüleri sorulur, yeni ödemeler stopaj düşülerek nakde eklenir.
+  useEffect(() => {
+    if (!islemSembolleri) return;
+    let iptal = false;
+    // Bölünmeler de sorulur. Temettüler bölünmeye göre düzeltilmiş geldiği için ve iki etki aynı anda
+    // nakdi yazıp birbirinin kaydını silmesin diye, işlenecek bölünme kaldıysa temettü bölünmeden sonraki tura bırakılır.
+    const jsonAl = adres => fetch(adres).then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    });
+    Promise.all([
+      jsonAl(`/api/temettuler?semboller=${encodeURIComponent(islemSembolleri)}`),
+      jsonAl(`/api/bolunmeler?semboller=${encodeURIComponent(islemSembolleri)}`),
+    ])
+      .then(([temettuler, bolunmeler]) => {
+        if (iptal) return;
+        const bolunmeBekliyor = bolunmeleriUygula(
+          { portfoy, islemler: islemGecmisi, nakit: nakitHareketleri, uygulananlar: uygulananBolunmeler },
+          bolunmeler,
+        ) !== null;
+        if (bolunmeBekliyor) return;
+        const sonuc = temettuleriUygula(
+          { islemler: islemGecmisi, nakit: nakitHareketleri, uygulananlar: uygulananTemettuler },
+          temettuler,
+        );
+        if (!sonuc) return;
+        setNakitHareketleri(sonuc.nakit);
+        setUygulananTemettuler(sonuc.uygulananlar);
+        if (sonuc.islenenler.length > 0) {
+          bildir(sonuc.islenenler.map(({ sembol, lot, tutar, net }) =>
+            `${sembol}: ${tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ₺ brüt temettü, ${lot.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} lot için net ${tl(net)} nakde eklendi.`).join('\n'));
+        }
+      })
+      .catch(error => {
+        if (!iptal) console.error('Temettü verisi alınamadı:', error);
+      });
+    return () => { iptal = true; };
+  }, [islemSembolleri, portfoy, islemGecmisi, nakitHareketleri, uygulananTemettuler, uygulananBolunmeler]);
 
   // Fiyat ve satış için kullanılan liste. Piyasa listesi ve sekmeler yalnızca endeks hisselerini gösterir.
   // Artık portföyde olmayan ya da endekse geri dönen hisselerin eski kaydı kullanılmaz.
@@ -1013,7 +1115,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
   const hedefSil = (sembol) => setHedefDagilim(onceki => sepetHedefSil(onceki, sembol));
 
   const yenidenDengele = async () => {
-    const plan = dengelemePlani(hedefDagilim, portfoy, sonFiyatlar, nakitBakiye);
+    // Yeniden dengeleme planına geçerli komisyon oranı geçirilir.
+    const plan = dengelemePlani(hedefDagilim, portfoy, sonFiyatlar, nakitBakiye, { masrafOnbinde: komisyonOnbinde });
     const eksikNotu = plan.eksikFiyat.length > 0
       ? ` Fiyatı alınamayan hisseler atlandı: ${plan.eksikFiyat.join(', ')}.`
       : '';
@@ -1049,25 +1152,34 @@ function App({ hesapAdi = null, bankaKoken = null }) {
         const mevcut = yeniPortfoy.find(p => p.sembol === islem.sembol);
         const sonraki = satimUygula(yeniPortfoy, islem.sembol, islem.lot);
         if (!mevcut || sonraki === null) continue;
+        // Yeniden dengeleme satış kaydına masraf eklenir ve MASRAF hareketi yazılır.
         const zaman = benzersizZaman();
         const hamKayit = islemKaydi('SAT', islem.sembol, islem.lot, islem.fiyat, zaman);
-        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, islem.fiyat, islem.lot) };
+        const masraf = islemMasrafi(hamKayit.tutar, komisyonOnbinde);
+        const kayit = { ...hamKayit, karZarar: gerceklesenKarZarar(mevcut, islem.fiyat, islem.lot), masraf: masraf.toplam };
         const hareket = nakitHareketi('SATIM', kayit.tutar, `Yeniden dengeleme: ${islem.sembol}`, zaman);
+        const masrafKaydi = masrafHareketi(islem.sembol, 'SAT', masraf, benzersizZaman());
         yeniPortfoy = sonraki;
         yeniIslemler.push(kayit);
         yeniNakit.push(hareket);
+        if (masrafKaydi) yeniNakit.push(masrafKaydi);
       } else {
         const hisse = tumHisseler.find(h => h.sembol === islem.sembol) ?? {
           sembol: islem.sembol,
           ad: islem.sembol,
           fiyat: islem.fiyat,
         };
+        // Yeniden dengeleme alış kaydına masraf eklenir ve MASRAF hareketi yazılır.
         const zaman = benzersizZaman();
-        const kayit = islemKaydi('AL', islem.sembol, islem.lot, islem.fiyat, zaman);
+        const hamKayit = islemKaydi('AL', islem.sembol, islem.lot, islem.fiyat, zaman);
+        const masraf = islemMasrafi(hamKayit.tutar, komisyonOnbinde);
+        const kayit = { ...hamKayit, masraf: masraf.toplam };
         const hareket = nakitHareketi('ALIM', -kayit.tutar, `Yeniden dengeleme: ${islem.sembol}`, zaman);
+        const masrafKaydi = masrafHareketi(islem.sembol, 'AL', masraf, benzersizZaman());
         yeniPortfoy = alimUygula(yeniPortfoy, hisse, islem.lot, islem.fiyat);
         yeniIslemler.push(kayit);
         yeniNakit.push(hareket);
+        if (masrafKaydi) yeniNakit.push(masrafKaydi);
       }
     }
 
@@ -1280,6 +1392,8 @@ function App({ hesapAdi = null, bankaKoken = null }) {
     setIslemGecmisi([]);
     setNakitHareketleri([]);
     setUygulananBolunmeler([]);
+    // Portföy sıfırlanırken işlenmiş temettü anahtarları da temizlenir.
+    setUygulananTemettuler([]);
     // Portföy sıfırlanırken bekleyen emirler de temizlenir.
     emirlerRef.current = [];
     depo.setItem('bist_emirler', '[]');
@@ -1295,16 +1409,25 @@ function App({ hesapAdi = null, bankaKoken = null }) {
 
     // Kayıt objesi 
     //Kayıt portfoy.js dosyasındaki islemKaydi fonksiyonuyla oluşturulur.
-    const yeniIslemKaydi = islemKaydi(islemTipi, seciliHisse.sembol, miktar, seciliFiyat);
-    
+    // İşlem zamanı ve komisyon + BSMV masrafı hesaplanır; masraf hareketi +1 ms ile çakışmaz.
+    const zaman = new Date();
+    const masrafZamani = new Date(zaman.getTime() + 1);
+    const hamIslemKaydi = islemKaydi(islemTipi, seciliHisse.sembol, miktar, seciliFiyat, zaman);
+    const masraf = islemMasrafi(hamIslemKaydi.tutar, komisyonOnbinde);
+    const yeniIslemKaydi = { ...hamIslemKaydi, masraf: masraf.toplam };
 
-    
     if (islemTipi === 'AL') {
       //Bakiye yetmiyorsa alım reddedilir, yetiyorsa tutar bakiyeden düşülür.
-      if (!yeterliBakiyeVarMi(nakitBakiye, yeniIslemKaydi.tutar)) {
-        return bildir(`Yetersiz bakiye. Gereken: ${yeniIslemKaydi.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺, mevcut: ${nakitBakiye.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺`);
+      const gerekenTutar = alisToplami(yeniIslemKaydi.tutar, komisyonOnbinde);
+      if (!yeterliBakiyeVarMi(nakitBakiye, gerekenTutar)) {
+        return bildir(`Yetersiz bakiye. Gereken: ${gerekenTutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺, mevcut: ${nakitBakiye.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺`);
       }
-      setNakitHareketleri([nakitHareketi('ALIM', -yeniIslemKaydi.tutar, seciliHisse.sembol), ...nakitHareketleri]);
+      const masrafKaydi = masrafHareketi(seciliHisse.sembol, 'AL', masraf, masrafZamani);
+      setNakitHareketleri([
+        ...(masrafKaydi ? [masrafKaydi] : []),
+        nakitHareketi('ALIM', -yeniIslemKaydi.tutar, seciliHisse.sembol, zaman),
+        ...nakitHareketleri,
+      ]);
 
       //Alım hesabı alimUygula fonksiyonuna taşındı.
       setPortfoy(alimUygula(portfoy, seciliHisse, miktar, seciliFiyat));
@@ -1321,7 +1444,12 @@ function App({ hesapAdi = null, bankaKoken = null }) {
       }
       setPortfoy(yeniPortfoy);
       //Satış tutarı bakiyeye eklenir.
-      setNakitHareketleri([nakitHareketi('SATIM', yeniIslemKaydi.tutar, seciliHisse.sembol), ...nakitHareketleri]);
+      const masrafKaydi = masrafHareketi(seciliHisse.sembol, 'SAT', masraf, masrafZamani);
+      setNakitHareketleri([
+        ...(masrafKaydi ? [masrafKaydi] : []),
+        nakitHareketi('SATIM', yeniIslemKaydi.tutar, seciliHisse.sembol, zaman),
+        ...nakitHareketleri,
+      ]);
 
       //Satım işlemlerini geçmişe kaydet
       //Satış kaydına gerçekleşen kâr/zarar ekleniyor.
@@ -1595,7 +1723,11 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                       placeholder="Lot miktarı"
                     />
                     <button
-                      onClick={() => setLotMiktari(String(enFazlaLot(islemTipi, nakitBakiye, seciliFiyat, eldekiLot)))}
+                      onClick={() => setLotMiktari(String(
+                        islemTipi === 'SAT'
+                          ? enFazlaLot(islemTipi, nakitBakiye, seciliFiyat, eldekiLot)
+                          : enFazlaAlinabilirLot(nakitBakiye, seciliFiyat, komisyonOnbinde),
+                      ))}
                       className="bg-dolgu hover:bg-dolgu-koyu text-murekkep px-3 rounded-xl text-sm transition whitespace-nowrap"
                     >
                       En fazla
@@ -1608,10 +1740,26 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                     <span><span className="text-murekkep-3">Portföydeki Lot </span><span className="font-medium text-murekkep">{eldekiLot}</span></span>
                   </div>
 
+                  {/* Oran sıfırdan büyükse işlem öncesi tahmini komisyon + BSMV gösterilir. */}
+                  {komisyonOnbinde > 0 && (
+                    <div className="flex justify-between items-center text-xs text-murekkep-3">
+                      <span>Komisyon + BSMV:</span>
+                      <span className="font-medium text-murekkep">
+                        {tl(lotMiktariniCoz(lotMiktari) ? islemMasrafi(seciliFiyat * lotMiktariniCoz(lotMiktari), komisyonOnbinde).toplam : 0)}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-murekkep-3">Toplam Tutar</span>
+                    <span className="text-sm text-murekkep-3">
+                      {islemTipi === 'AL' && komisyonOnbinde > 0 ? 'Toplam Tutar (masraf dahil)' : 'Toplam Tutar'}
+                    </span>
                     <span className="text-lg font-bold text-murekkep">
-                      {lotMiktariniCoz(lotMiktari) ? tl(seciliFiyat * lotMiktariniCoz(lotMiktari)) : tl(0)}
+                      {lotMiktariniCoz(lotMiktari)
+                        ? tl(islemTipi === 'AL'
+                          ? alisToplami(seciliFiyat * lotMiktariniCoz(lotMiktari), komisyonOnbinde)
+                          : seciliFiyat * lotMiktariniCoz(lotMiktari))
+                        : tl(0)}
                     </span>
                   </div>
 
@@ -1625,6 +1773,7 @@ function App({ hesapAdi = null, bankaKoken = null }) {
               )}
               {seciliHisse && <FiyatAlarmi sembol={seciliHisse.sembol} alarmlar={fiyatAlarmlari} ekle={alarmEkle} sil={alarmSil} />}
               {/* Bekleyen limit ve stop emirleri paneli fiyat alarmının hemen altında gösterilir. */}
+              {/* Bekleyen emir paneline güncel komisyon oranı geçirilir. */}
               {seciliHisse && (
                 <EmirPaneli
                   sembol={seciliHisse.sembol}
@@ -1634,6 +1783,7 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                   emirler={emirler}
                   ekle={emirEkle}
                   sil={emirSil}
+                  komisyonOnbinde={komisyonOnbinde}
                 />
               )}
               {/* Düzenli yatırım talimatı yönetimi fiyat alarmı panelinin altında gösterilir. */}
@@ -1719,6 +1869,9 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                 />
               )}
 
+              {/* Portföyün BIST 100'e karşı performans karşılaştırması. */}
+              <PerformansKarti islemler={islemGecmisi} />
+
               {pastaGrafikVerisi.length > 0 && (
                 <Suspense fallback={<section className="min-w-0 bg-yuzey rounded-3xl p-5 h-72" aria-busy="true" />}>
                   <PortfoyDagilimi veri={pastaGrafikVerisi} />
@@ -1733,6 +1886,16 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                 ekle={hedefEkle}
                 sil={hedefSil}
                 dengele={yenidenDengele}
+              />
+
+              {/* Temettü gelirleri özeti ve son ödemeler. */}
+              <TemettuKarti nakitHareketleri={nakitHareketleri} />
+              {/* İşlem komisyonu oranı seçimi ve ödenen masraf özeti kartı. */}
+              <IslemMasraflari
+                ayarlar={islemAyarlari}
+                ayarDegistir={ayarDegistir}
+                islemler={islemGecmisi}
+                nakitHareketleri={nakitHareketleri}
               />
             </div>
 
@@ -1846,6 +2009,10 @@ function App({ hesapAdi = null, bankaKoken = null }) {
                         <td className="py-4 text-right text-sm">{islem.lot.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}</td>
                         <td className="py-4 text-right pr-2 font-medium">
                           {islem.tutar.toLocaleString('tr-TR', {minimumFractionDigits: 2})} ₺
+                          {/* Masraf kesilen işlemlerde tutarın altında masraf bilgisi gösterilir. */}
+                          {islem.masraf > 0 && (
+                            <div className="text-xs font-normal text-murekkep-3">masraf {tl(islem.masraf)}</div>
+                          )}
                         </td>
                         {Number.isFinite(islem.karZarar) ? (
                           <td className={`py-4 text-right pr-2 font-medium ${islem.karZarar >= 0 ? 'text-artis' : 'text-azalis'}`}>

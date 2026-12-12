@@ -36,6 +36,10 @@ const ALANLAR = {
   emirler: 'bist_emirler',
   // Hedef dağılım (sepet) hesap kaydında ayrı alanda saklanır.
   hedefDagilim: 'bist_hedef_dagilim',
+  // Komisyon oranı gibi işlem ayarları.
+  islemAyarlari: 'bist_islem_ayarlari',
+  // İşlenmiş temettü olayları.
+  temettuler: 'bist_temettuler',
 };
 const SUNUCU_ADLARI = new Set(Object.values(ALANLAR));
 // Tarayıcı, sayfa kapanırken süren istekleri ancak bu boyuta kadar tamamlar.

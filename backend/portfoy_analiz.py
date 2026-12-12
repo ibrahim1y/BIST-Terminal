@@ -635,6 +635,29 @@ def bolunmeleri_ayikla(veri: pd.DataFrame, semboller: list[str]) -> dict[str, li
     return sonuc
 
 
+# yfinance indirmesinden hisse başına brüt temettü ödemelerini ayıklar.
+def temettuleri_ayikla(veri: pd.DataFrame, semboller: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """yfinance indirmesindeki Dividends kolonundan her hissenin temettü tarihini ve hisse başına TL tutarını çıkarır."""
+    sonuc: dict[str, list[dict[str, Any]]] = {}
+    if veri.empty or "Dividends" not in veri.columns.get_level_values(0):
+        return sonuc
+    for sembol in semboller:
+        tablo = hisse_tablosu(veri, f"{sembol}.IS")
+        if tablo.empty or "Dividends" not in tablo:
+            continue
+        olaylar = []
+        for gun, tutar in tablo["Dividends"].dropna().items():
+            if tutar <= 0:
+                continue
+            olaylar.append({
+                "tarih": gun.strftime("%Y-%m-%d"),
+                "tutar": round(float(tutar), 4),
+            })
+        if olaylar:
+            sonuc[sembol] = olaylar
+    return sonuc
+
+
 # Piyasa sayfası için tek hissenin fiyat tablosu ve günün özeti.
 def hisse_tablosu(veri: pd.DataFrame, ticker: str) -> pd.DataFrame:
     """yfinance toplu indirmesinden tek hissenin Open/High/Low/Close/Volume tablosunu çıkarır."""

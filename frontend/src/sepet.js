@@ -1,5 +1,7 @@
 // Hedef portföy dağılımı (sepet) ve yeniden dengeleme için saf iş mantığı.
 export const EN_FAZLA_HISSE = 20;
+// Yeniden dengeleme planında komisyon ve BSMV hesabı için yardımcılar içe aktarılır.
+import { alisToplami, enFazlaAlinabilirLot, islemMasrafi } from './komisyon';
 
 const kurusaYuvarla = (tutar) => Math.round(tutar * 100) / 100;
 const tutarYaz = (deger) => `${deger.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
@@ -84,7 +86,8 @@ export const mevcutDagilim = (portfoy, fiyatlar, nakit) => {
 };
 
 // Hedef dağılıma ulaşmak için satış ve alım işlemlerini planlar.
-export const dengelemePlani = (hedefler, portfoy, fiyatlar, nakit, { esikYuzde = 1 } = {}) => {
+// İsteğe bağlı masrafOnbinde parametresi varsayılan 0 ile eklendi.
+export const dengelemePlani = (hedefler, portfoy, fiyatlar, nakit, { esikYuzde = 1, masrafOnbinde = 0 } = {}) => {
   const guvenliNakit = Number.isFinite(nakit) && nakit > 0 ? nakit : 0;
   const hedefListesi = Array.isArray(hedefler) ? hedefler : [];
   const portfoyListesi = Array.isArray(portfoy) ? portfoy : [];
@@ -152,17 +155,15 @@ export const dengelemePlani = (hedefler, portfoy, fiyatlar, nakit, { esikYuzde =
   }
 
   // Önce satış gelirleri nakde eklenir, sonra en büyük açıktan başlayarak alımlar yapılır.
+  // Satış gelirlerinden işlem masrafı düşülür, alımlarda nakit sınırı masraf dahil hesaplanır.
   let kullanilabilirNakit = kurusaYuvarla(
-    guvenliNakit + satislar.reduce((toplamTutar, s) => toplamTutar + s.tutar, 0),
+    guvenliNakit + satislar.reduce((toplamTutar, s) => toplamTutar + s.tutar - islemMasrafi(s.tutar, masrafOnbinde).toplam, 0),
   );
   const alimlar = [];
   alimAdaylari.sort((a, b) => b.acik - a.acik);
 
   for (const aday of alimAdaylari) {
-    let enFazlaAlinabilir = Math.floor((kullanilabilirNakit / aday.fiyat) + 1e-9);
-    while (enFazlaAlinabilir > 0 && kurusaYuvarla(enFazlaAlinabilir * aday.fiyat) > kullanilabilirNakit) {
-      enFazlaAlinabilir -= 1;
-    }
+    const enFazlaAlinabilir = enFazlaAlinabilirLot(kullanilabilirNakit, aday.fiyat, masrafOnbinde);
     const alinacakLot = Math.min(aday.lot, enFazlaAlinabilir);
     if (alinacakLot > 0) {
       const tutar = kurusaYuvarla(alinacakLot * aday.fiyat);
@@ -173,7 +174,7 @@ export const dengelemePlani = (hedefler, portfoy, fiyatlar, nakit, { esikYuzde =
         fiyat: aday.fiyat,
         tutar,
       });
-      kullanilabilirNakit = kurusaYuvarla(kullanilabilirNakit - tutar);
+      kullanilabilirNakit = kurusaYuvarla(kullanilabilirNakit - alisToplami(tutar, masrafOnbinde));
     }
   }
 

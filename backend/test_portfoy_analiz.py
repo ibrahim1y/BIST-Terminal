@@ -7,6 +7,8 @@ import pandas as pd
 from portfoy_analiz import IslemHatasi, gun_ozeti, donem_fiyat_tablosu, donem_kari_olustur, donem_pozisyonlari, elde_kalan_islemler, elde_kalan_seriyi_ekle, gun_ici_seri_olustur, gunluk_seri_olustur, islemleri_coz, seans_kapanislari, seans_tablosu
 # Bölünme ve bedelsiz sermaye artırımı testleri için.
 from portfoy_analiz import bolunmeleri_ayikla
+# Temettü ayıklama testleri için.
+from portfoy_analiz import temettuleri_ayikla
 
 
 def islem(date, tip, quantity, price, ticker="THYAO.IS"):
@@ -555,6 +557,38 @@ class BolunmeTestleri(unittest.TestCase):
     def test_bos_veya_bolunme_kolonu_olmayan_indirme(self):
         self.assertEqual(bolunmeleri_ayikla(pd.DataFrame(), ["BIMAS"]), {})
         self.assertEqual(bolunmeleri_ayikla(self.indirme()[["Close"]], ["BIMAS"]), {})
+
+
+# yfinance indirmesinden temettülerin ayıklanması.
+class TemettuTestleri(unittest.TestCase):
+    def indirme(self):
+        gunler = pd.to_datetime(["2026-05-13", "2026-05-14", "2026-05-15"])
+        kolonlar = pd.MultiIndex.from_product([["Close", "Dividends"], ["THYAO.IS", "ASELS.IS"]], names=["Price", "Ticker"])
+        return pd.DataFrame(
+            [[300.0, 60.0, 0.0, 0.0], [297.0, 61.0, 3.5, 0.0], [298.0, 62.0, float("nan"), 0.0]],
+            index=gunler, columns=kolonlar,
+        )
+
+    def test_multiindex_indirmeden_yalnizca_pozitif_temettuler_doner(self):
+        self.assertEqual(
+            temettuleri_ayikla(self.indirme(), ["THYAO", "ASELS", "YOK"]),
+            {"THYAO": [{"tarih": "2026-05-14", "tutar": 3.5}]},
+        )
+
+    def test_tek_hisse_tablosundan_temettu_ayiklar(self):
+        tek = pd.DataFrame(
+            {"Close": [300.0, 297.0], "Dividends": [0.0, 1.23456]},
+            index=pd.to_datetime(["2026-05-13", "2026-05-14"]),
+        )
+        self.assertEqual(
+            temettuleri_ayikla(tek, ["THYAO"]),
+            {"THYAO": [{"tarih": "2026-05-14", "tutar": 1.2346}]},
+        )
+
+    def test_temettusuz_veya_kolonsuz_indirme_bos_doner(self):
+        self.assertEqual(temettuleri_ayikla(self.indirme(), ["ASELS"]), {})
+        self.assertEqual(temettuleri_ayikla(pd.DataFrame(), ["THYAO"]), {})
+        self.assertEqual(temettuleri_ayikla(self.indirme()[["Close"]], ["THYAO"]), {})
 
 
 if __name__ == "__main__":

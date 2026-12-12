@@ -10,6 +10,8 @@ import {
   emirAciklamasi,
 } from './emir';
 import { lotMiktariniCoz, tl, tutarCoz } from './portfoy';
+// Bekleyen emir formunda tahmini komisyon + BSMV gösterimi için içe aktarılır.
+import { islemMasrafi } from './komisyon';
 
 const TUR_ACIKLAMALARI = {
   LIMIT_AL: 'Fiyat bu seviyeye düşerse belirtilen lot piyasa fiyatından alınır.',
@@ -24,7 +26,8 @@ const KISA_ETIKETLER = {
 };
 
 // Kullanıcı seçili hisse için bekleyen emir verir ve mevcut emirleri iptal edebilir.
-export default function EmirPaneli({ sembol, guncelFiyat, eldekiLot, nakit, emirler, ekle, sil }) {
+// İsteğe bağlı komisyonOnbinde prop'u ile tahmini masraf hesaplanır.
+export default function EmirPaneli({ sembol, guncelFiyat, eldekiLot, nakit, emirler, ekle, sil, komisyonOnbinde = 0 }) {
   const [tur, setTur] = useState('LIMIT_AL');
   const [hedef, setHedef] = useState('');
   const [lot, setLot] = useState('');
@@ -34,6 +37,11 @@ export default function EmirPaneli({ sembol, guncelFiyat, eldekiLot, nakit, emir
   const digerleri = emirler.length - buHisse.length;
   const kalanNakit = Math.max(0, (Number.isFinite(nakit) ? nakit : 0) - ayrilanNakit(emirler));
   const kalanLot = Math.max(0, (Number.isFinite(eldekiLot) ? eldekiLot : 0) - ayrilanLot(emirler, sembol));
+  const onizlemeHedef = tutarCoz(hedef.trim().replace(',', '.'));
+  const onizlemeLot = lotMiktariniCoz(lot.trim());
+  const tahminiMasraf = komisyonOnbinde > 0 && onizlemeHedef && onizlemeLot
+    ? islemMasrafi(onizlemeHedef * onizlemeLot, komisyonOnbinde)
+    : null;
 
   const gonder = (e) => {
     e.preventDefault();
@@ -117,6 +125,12 @@ export default function EmirPaneli({ sembol, guncelFiyat, eldekiLot, nakit, emir
           </button>
         </div>
       </form>
+      {/* Oran sıfırdan büyük ve geçerli hedef/lot girilmişse tahmini masraf gösterilir. */}
+      {tahminiMasraf && (
+        <p className="text-xs text-murekkep-3">
+          Komisyon + BSMV: <span className="font-medium text-murekkep">{tl(tahminiMasraf.toplam)}</span>
+        </p>
+      )}
       {buHisse.length > 0 && (
         <ul className="space-y-1.5">
           {buHisse.map(e => (

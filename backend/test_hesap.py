@@ -213,6 +213,16 @@ class HesapTestleri(unittest.TestCase):
                          [{"sembol": "THYAO", "oran": 60}, {"sembol": "GARAN", "oran": 41}]):
             self.hata(400, self.yaz, 1, veri() | {"hedefDagilim": gecersiz})
 
+    # İşlem ayarları ve işlenmiş temettü anahtarları isteğe bağlı alanlardır.
+    def test_istege_bagli_islem_ayarlari_ve_temettuler(self):
+        ek = {"islemAyarlari": [{"komisyonOnbinde": 20}], "temettuler": ["THYAO:2026-05-20"]}
+        self.assertEqual(self.yaz(0, veri() | ek), {"surum": 1})
+        self.assertEqual({k: self.oku()["veri"][k] for k in ek}, ek)
+        self.hata(413, self.yaz, 1, veri() | {"islemAyarlari": [{"komisyonOnbinde": 20}] * 2})
+        for gecersiz in ({"islemAyarlari": [{"komisyonOnbinde": 15}]}, {"islemAyarlari": [{"komisyonOnbinde": True}]},
+                         {"temettuler": ["THYAO"]}, {"temettuler": [5]}, {"temettuler": ["thyao:2026-05-20"]}):
+            self.hata(400, self.yaz, 1, veri() | gecersiz)
+
     def test_bir_adres_sinirli_sayida_hesap_acabilir_ama_kaydetmeye_devam_eder(self):
         for i in range(3):
             self.yaz(0, veri(), f"{i:064x}")
